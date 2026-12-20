@@ -19,6 +19,8 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
+from .actions import ActionError, build_calls, more_info_entity
+from .assets import async_entity_picture, async_history, async_load_image
 from .const import (
     ATTRIBUTES,
     DEFAULT_PROFILE,
@@ -29,12 +31,10 @@ from .const import (
     PIN_LOCK,
     SIGNAL_NEW_DEVICE,
     SIGNAL_UPDATE,
-    WIDGET_DOMAINS,
+    ENTITY_KEYS,
+    ENTITY_LISTS,
+    GESTURES,
 )
-
-
-class ActionError(Exception):
-    """Commande refusée ; le message est un code compris par la tablette."""
 
 
 def iter_widgets(profile: dict):
@@ -44,6 +44,22 @@ def iter_widgets(profile: dict):
             for widget in col:
                 yield widget
                 yield from widget.get("items", [])
+
+
+def widget_entities(widget: dict) -> set[str]:
+    """Toutes les entités dont l'affichage d'un widget dépend."""
+    found = {widget.get(k) for k in ("entity", *ENTITY_KEYS)}
+    for key in ENTITY_LISTS:
+        found.update(widget.get(key, []))
+    found.add((widget.get("visible") or {}).get("entity"))
+    found.update((widget.get(f"{g}_action") or {}).get("entity") for g in GESTURES)
+    return {e for e in found if e}
+
+
+def widget_images(profile: dict) -> set[str]:
+    images = {w.get("image") for w in iter_widgets(profile)}
+    images.add(profile.get("style", {}).get("image"))
+    return {i for i in images if i}
 
 
 def verify_signature(public_key: str, signature: str, message: str) -> bool:
@@ -158,10 +174,17 @@ class Hub:
         for key in ATTRIBUTES:
             if (value := state.attributes.get(key)) is not None:
                 attrs[key] = list(value) if isinstance(value, (list, tuple, set)) else value
-        return {"s": state.state, "a": attrs}
+        return {"s": state.state, "a": attrs, "c": int(state.last_changed.timestamp())}
 
     def entities_of(self, device_id: str) -> set[str]:
-        return {w["entity"] for w in iter_widgets(self.profile_of(device_id)) if w.get("entity")}
+        found: set[str] = set()
+        for widget in iter_widgets(self.profile_of(device_id)):
+            found |= widget_entities(widget)
+        # les membres des groupes de lumières, pour la liste dépliable
+        for entity_id in [e for e in found if e.startswith("light.")]:
+            if state := self.hass.states.get(entity_id):
+                found.update(state.attributes.get("entity_id", []))
+        return found
 
     def config_message(self, device_id: str) -> dict:
         device = self.devices[device_id]
@@ -204,32 +227,55 @@ class Hub:
             self.data["pin"] = None
         await self.async_save()
 
-    async def async_action(self, device_id: str, message: dict) -> None:
-        """La tablette désigne un widget, jamais une entité ni un service."""
-        widget = next((w for w in iter_widgets(self.profile_of(device_id)) if w["id"] == message.get("widget")), None)
-        if widget is None or not widget.get("entity"):
+    def _widget(self, device_id: str, widget_id) -> dict:
+        widget = next((w for w in iter_widgets(self.profile_of(device_id)) if w["id"] == widget_id), None)
+        if widget is None:
             raise ActionError("unknown_widget")
+        return widget
+
+    async def async_action(self, device_id: str, message: dict) -> None:
+        """La tablette désigne un widget, jamais une entité libre ni un service."""
+        widget = self._widget(device_id, message.get("widget"))
         perm = widget.get("perm", "cmd")
         if perm == "read":
             raise ActionError("forbidden")
         if perm == "pin":
             self._check_pin(device_id, message.get("pin"))
-        entity_id = widget["entity"]
-        domain = entity_id.split(".")[0]
-        if domain not in WIDGET_DOMAINS.get(widget["type"], ()):
-            raise ActionError("forbidden")
-        state = self.hass.states.get(entity_id)
-        if state is None or state.state == "unavailable":
-            raise ActionError("unavailable")
-        service_domain, service, data = build_call(
-            widget["type"], domain, message.get("action"), message.get("data") or {}, state
-        )
+        data = message.get("data")
+        calls = build_calls(self.hass, widget, str(message.get("action")), data if isinstance(data, dict) else {})
         try:
-            await self.hass.services.async_call(
-                service_domain, service, {**data, "entity_id": entity_id}, blocking=True
-            )
+            for domain, service, payload in calls:
+                await self.hass.services.async_call(domain, service, payload, blocking=True)
         except Exception as err:  # l'erreur d'un appareil ne doit pas couper la tablette
             raise ActionError("failed") from err
+
+    # ---------- ce qu'une tablette peut demander à voir ----------
+
+    async def async_request(self, device_id: str, message: dict) -> dict | None:
+        """Image du profil, vue caméra, pochette ou historique : toujours limités au profil."""
+        kind = message.get("type")
+        if kind == "image":
+            image_id = str(message.get("id", ""))
+            if image_id not in widget_images(self.profile_of(device_id)):
+                return None
+            return {"type": "image", "id": image_id, "data": await async_load_image(self.hass, image_id)}
+        widget = self._widget(device_id, message.get("widget"))
+        if kind == "picture":
+            entity_id = widget.get("map_entity" if widget["type"] == "vacuum" else "entity")
+            if message.get("more"):
+                entity_id = more_info_entity(widget, str(message["more"]))
+            if not entity_id or entity_id.split(".")[0] not in ("camera", "image", "media_player"):
+                return None
+            data = await async_entity_picture(self.hass, entity_id)
+            return {"type": "picture", "widget": widget["id"], "entity_id": entity_id, "data": data}
+        if message.get("more"):
+            entity_id = more_info_entity(widget, str(message["more"]))
+        else:
+            entity_id = widget.get("power_entity" if widget["type"] == "plug" else "entity")
+        if not entity_id:
+            return None
+        values = await async_history(self.hass, entity_id, int(widget.get("hours", 24)))
+        return {"type": "history", "widget": widget["id"], "entity_id": entity_id, "values": values}
 
     @callback
     def set_telemetry(self, device_id: str, data: dict) -> None:
@@ -254,54 +300,3 @@ class Hub:
         except (OSError, ValueError):
             return None
 
-
-def build_call(kind: str, domain: str, action: str, data: dict, state) -> tuple[str, str, dict]:
-    """Traduit une action de widget en un service autorisé, avec des valeurs bornées."""
-
-    def num(key: str, low: float, high: float) -> float:
-        try:
-            return max(low, min(high, float(data[key])))
-        except (KeyError, TypeError, ValueError) as err:
-            raise ActionError("bad_value") from err
-
-    if kind == "light":
-        if action == "toggle":
-            return "light", "toggle", {}
-        if action == "off":
-            return "light", "turn_off", {}
-        if action == "on":
-            extra: dict = {}
-            if "brightness" in data:
-                extra["brightness_pct"] = round(num("brightness", 1, 100))
-            if "kelvin" in data:
-                extra["color_temp_kelvin"] = round(num("kelvin", 1500, 9000))
-            elif "rgb" in data:
-                rgb = data["rgb"]
-                if not isinstance(rgb, list) or len(rgb) != 3:
-                    raise ActionError("bad_value")
-                extra["rgb_color"] = [max(0, min(255, int(v))) for v in rgb]
-            return "light", "turn_on", extra
-    elif kind in ("toggle", "scene") and action == "toggle":
-        if domain in ("button", "input_button"):
-            return domain, "press", {}
-        if domain in ("scene", "script"):
-            return domain, "turn_on", {}
-        return domain, "toggle", {}
-    elif kind == "cover":
-        if action in ("open", "close", "stop"):
-            return "cover", f"{action}_cover", {}
-        if action == "position":
-            return "cover", "set_cover_position", {"position": round(num("position", 0, 100))}
-    elif kind == "climate":
-        if action == "temperature":
-            low = state.attributes.get("min_temp", 7)
-            high = state.attributes.get("max_temp", 30)
-            return "climate", "set_temperature", {"temperature": num("temperature", low, high)}
-        if action == "mode" and data.get("mode") in state.attributes.get("hvac_modes", []):
-            return "climate", "set_hvac_mode", {"hvac_mode": data["mode"]}
-    elif kind == "fan":
-        if action == "toggle":
-            return "fan", "toggle", {}
-        if action == "percentage":
-            return "fan", "set_percentage", {"percentage": round(num("percentage", 0, 100))}
-    raise ActionError("forbidden")

@@ -8,20 +8,60 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, WIDGET_DOMAINS
+from .assets import async_load_image, async_save_image
+from .const import DOMAIN, ENTITY_KEYS, ENTITY_LISTS, GESTURES, WIDGET_DOMAINS
 from .hub import iter_widgets
 
 ICON = vol.Match(r"^[a-z0-9-]{0,60}$")
 ID = vol.Match(r"^[A-Za-z0-9_-]{1,40}$")
 
+TEXT = vol.All(str, vol.Length(max=255))
+COLOR = vol.Match(r"^(#[0-9a-fA-F]{6})?$")
+ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
+IMAGE = vol.Match(r"^([0-9a-f]{16})?$")
+ACTION = vol.Schema(
+    {
+        vol.Required("action"): vol.In(["none", "toggle", "more-info", "navigate", "perform-action"]),
+        vol.Optional("page"): ID,
+        vol.Optional("entity"): ENTITY,
+        vol.Optional("service"): vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"),
+        vol.Optional("target"): vol.Any(ENTITY, [ENTITY]),
+        vol.Optional("data"): dict,
+    }
+)
+
 BASE_WIDGET = {
     vol.Required("id"): ID,
     vol.Required("type"): vol.In(list(WIDGET_DOMAINS)),
     vol.Optional("entity"): str,
-    vol.Optional("name"): str,
+    vol.Optional("name"): TEXT,
     vol.Optional("icon"): ICON,
-    vol.Optional("span"): vol.In([12, 6, 4]),
+    vol.Optional("color"): COLOR,
+    vol.Optional("color2"): COLOR,
+    vol.Optional("span"): vol.In([12, 6, 4, 3, 0]),
     vol.Optional("perm"): vol.In(["read", "cmd", "pin"]),
+    vol.Optional("visible"): {vol.Optional("entity"): ENTITY, vol.Optional("state"): TEXT, vol.Optional("invert"): bool},
+    **{vol.Optional(f"{g}_action"): ACTION for g in GESTURES},
+    **{vol.Optional(k): ENTITY for k in ENTITY_KEYS},
+    **{vol.Optional(k): [ENTITY] for k in ENTITY_LISTS},
+    vol.Optional("image"): IMAGE,
+    vol.Optional("style"): vol.In(["row", "tile", "band", "card"]),
+    vol.Optional("kind"): vol.In(["state", "presence", "power", "open", "battery"]),
+    vol.Optional("graph"): bool,
+    vol.Optional("hours"): vol.All(int, vol.Range(min=1, max=168)),
+    vol.Optional("slider"): bool,
+    vol.Optional("expand"): bool,
+    vol.Optional("buttons"): bool,
+    vol.Optional("projection"): vol.All(int, vol.Range(min=0, max=100)),
+    vol.Optional("extra"): bool,
+    vol.Optional("art"): bool,
+    vol.Optional("background"): bool,
+    vol.Optional("device_type"): vol.In(["hue", "aqara"]),
+    vol.Optional("segments"): vol.All(int, vol.Range(min=2, max=50)),
+    vol.Optional("topic"): TEXT,
+    vol.Optional("text"): TEXT,
+    vol.Optional("activity"): TEXT,
+    vol.Optional("source"): TEXT,
 }
 WIDGET = vol.Schema({**BASE_WIDGET, vol.Optional("items"): [vol.Schema(BASE_WIDGET)]})
 PAGE = vol.Schema(
@@ -33,6 +73,7 @@ PAGE = vol.Schema(
         vol.Optional("maxWidth"): vol.All(int, vol.Range(min=0, max=2000)),
         vol.Optional("align"): vol.In(["start", "center", "spread"]),
         vol.Required("cols"): vol.All([[WIDGET]], vol.Length(min=1, max=6)),
+        vol.Optional("widths"): vol.All([vol.All(vol.Coerce(float), vol.Range(min=0.25, max=4))], vol.Length(max=6)),
     }
 )
 PROFILE = vol.Schema(
@@ -43,6 +84,11 @@ PROFILE = vol.Schema(
             vol.Optional("accent"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
             vol.Optional("card"): vol.All(int, vol.Range(min=0, max=100)),
             vol.Optional("radius"): vol.All(int, vol.Range(min=0, max=40)),
+            vol.Optional("size"): vol.All(int, vol.Range(min=80, max=140)),
+            vol.Optional("bg"): vol.In(["aubergine", "ocean", "braise", "foret", "noir", "image"]),
+            vol.Optional("image"): IMAGE,
+            vol.Optional("nav"): vol.In(["bottom", "left", "none"]),
+            vol.Optional("orientation"): vol.In(["landscape", "portrait"]),
         },
         vol.Required("pages"): vol.All([PAGE], vol.Length(min=1)),
     }
@@ -142,7 +188,8 @@ async def ws_profile_save(hass, hub, connection, msg):
         return
     for widget in iter_widgets(profile):
         entity = widget.get("entity")
-        if entity and entity.split(".")[0] not in WIDGET_DOMAINS[widget["type"]]:
+        domains = WIDGET_DOMAINS[widget["type"]]
+        if entity and domains and entity.split(".")[0] not in domains:
             connection.send_error(msg["id"], "invalid", f"{entity} ne convient pas au widget {widget['type']}")
             return
     hub.profiles[profile["id"]] = profile
@@ -195,6 +242,27 @@ async def ws_settings_save(hass, hub, connection, msg):
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command({vol.Required("type"): "tabula/image_save", vol.Required("data"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_hub
+async def ws_image_save(hass, hub, connection, msg):
+    try:
+        image_id = await async_save_image(hass, msg["data"])
+    except (ValueError, OSError) as err:
+        connection.send_error(msg["id"], "invalid", f"Image refusée : {err}")
+        return
+    connection.send_result(msg["id"], {"id": image_id})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "tabula/image_get", vol.Required("image_id"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_with_hub
+async def ws_image_get(hass, hub, connection, msg):
+    connection.send_result(msg["id"], {"data": await async_load_image(hass, msg["image_id"])})
+
+
 def async_register(hass: HomeAssistant) -> None:
     for command in (
         ws_get,
@@ -204,5 +272,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_profile_save,
         ws_profile_delete,
         ws_settings_save,
+        ws_image_save,
+        ws_image_get,
     ):
         websocket_api.async_register_command(hass, command)

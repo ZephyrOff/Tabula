@@ -32,6 +32,21 @@ Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et env
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.2.0
+## Version 0.3.0
 
-Éditeur visuel avec aperçu de la tablette ; avec l'application 0.2.0, les lumières se règlent en direct. Widgets : titre, groupe, lumière, bouton, volet, chauffage, ventilateur, capteur et scène. Testée avec Home Assistant 2026.2.3.
+Demande l'application Tabula 0.3.0.
+
+- **26 widgets** : titre, groupe, horloge, bannière, pastille, notification, pièce, raccourci ; lumière, bande à dégradé, toutes les lumières ; bouton, prise, volet, chauffage, ventilateur ; aspirateur, média, télécommande, application, source ; scène, toutes les scènes ; capteur, batteries, caméra.
+- **Actions** : appui, double appui et appui long sur les widgets : basculer, plus d'infos, aller à une page, appeler un service, ne rien faire.
+- **Profils** : créer, dupliquer, renommer, supprimer, et en attribuer un à chaque tablette.
+- **Mise en page** : orientation horizontale ou verticale, 1 à 6 colonnes de largeurs différentes, fond, image, couleur, opacité, arrondi, taille du contenu, barre de navigation.
+- **Visibilité** : un widget peut ne s'afficher que selon l'état d'une entité.
+
+### Limites
+
+- Caméra : image rafraîchie toutes les quelques secondes, pas de vidéo.
+- Bandes à dégradé : commande par MQTT (Zigbee2MQTT), sans relecture des couleurs ; non essayée avec un vrai broker.
+- Télécommande, application et source : dépendent de l'intégration de l'appareil.
+- Orientation : sur une tablette récente, activer la rotation automatique ; sinon Android peut afficher l'application dans un bandeau.
+
+Testée avec Home Assistant 2026.2.3.

@@ -150,3 +150,14 @@ class TabulaDeviceView(HomeAssistantView):
                 except ActionError as err:
                     result.update(ok=False, error=str(err))
                 await session.async_send(result)
+            elif kind in ("image", "picture", "history"):
+                # en tâche de fond : une caméra lente ne doit pas retarder les commandes
+                session.hass.async_create_task(self._async_answer(hub, session, message))
+
+    async def _async_answer(self, hub: Hub, session: Session, message: dict) -> None:
+        try:
+            answer = await hub.async_request(session.device_id, message)
+        except (ActionError, KeyError, ValueError, TypeError):
+            return
+        if answer:
+            await session.async_send(answer)
