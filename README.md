@@ -45,6 +45,7 @@ Demande l'application Tabula 0.7.0 : mettre à jour l'intégration et l'applicat
 - **Onglet Style** par élément (carte, icône, texte, curseur, boutons), une pastille par couleur.
 - **Curseurs de réglage** : l'aperçu suit le geste.
 - **Courbes** « avancées » (tous les détails) ou « lissées », au choix pour chaque capteur et prise.
+- **Textes inversés** : sur les widgets à deux lignes, le texte secondaire peut passer en principal (par exemple le nom au-dessus de la mesure, ou l'inverse).
 - **Espacement** réglable dans la carte groupe, **marges** au-dessus et en dessous de chaque widget.
 - Le widget Bouton accepte les automatisations (activer ou désactiver).
 

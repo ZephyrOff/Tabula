@@ -110,6 +110,7 @@ BASE_WIDGET = {
     vol.Optional("background"): bool,
     vol.Optional("rules"): vol.All([RULE], vol.Length(max=20)),
     vol.Optional("gradient"): bool,
+    vol.Optional("swap"): bool,
     vol.Optional("margin_top"): vol.All(int, vol.Range(min=0, max=80)),
     vol.Optional("margin_bottom"): vol.All(int, vol.Range(min=0, max=80)),
     vol.Optional("gap"): vol.All(int, vol.Range(min=0, max=30)),

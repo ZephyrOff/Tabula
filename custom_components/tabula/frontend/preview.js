@@ -278,6 +278,7 @@ function widget(source, ctx) {
     w.type === "group"
       ? `<div class="${w.background === false ? "" : "card inbg"}">${w.name ? `<div class="gtitle">${esc(w.name)}</div>` : ""}<div class="flow" data-zone="${esc(w.id)}" style="--gap:${w.gap ?? (w.background === false ? 9 : 4)}px">${(w.items || []).map((x) => widget(x, ctx)).join("") || '<div class="empty">Glisse des widgets ici</div>'}</div></div>`
       : content(w, ctx);
+  if (w.swap) inner = inner.replace(/(<div class="labels"><b>)([^<]*)(<\/b><small[^>]*>)([^<]*)(<\/small>)/g, "$1$4$3$2$5");
   if (w.state_text) inner = inner.replace(/(<div class="labels"><b>[^<]*<\/b>)(<small[^>]*>[^<]*<\/small>)?/, (_, head) => `${head}<small>${esc(w.state_text)}</small>`);
   const span = w.span ?? 12;
   const width = span ? `width:calc((100% + var(--gap, 9px)) * ${span / 12} - var(--gap, 9px))` : "";
