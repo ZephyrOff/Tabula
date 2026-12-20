@@ -32,9 +32,9 @@ Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et env
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.7.0
+## Version 0.7.1
 
-Demande l'application Tabula 0.7.0 : mettre à jour l'intégration et l'application ensemble.
+Demande l'application Tabula 0.7.1 : mettre à jour l'intégration et l'application ensemble.
 
 ### Nouveau
 
@@ -46,6 +46,7 @@ Demande l'application Tabula 0.7.0 : mettre à jour l'intégration et l'applicat
 - **Curseurs de réglage** : l'aperçu suit le geste.
 - **Courbes** « avancées » (tous les détails) ou « lissées », au choix pour chaque capteur et prise.
 - **Textes inversés** : sur les widgets à deux lignes, le texte secondaire peut passer en principal (par exemple le nom au-dessus de la mesure, ou l'inverse).
+- **Dans les États**, on peut aussi cacher la courbe, le curseur d'une lumière ou les boutons d'un volet.
 - **Espacement** réglable dans la carte groupe, **marges** au-dessus et en dessous de chaque widget.
 - Le widget Bouton accepte les automatisations (activer ou désactiver).
 

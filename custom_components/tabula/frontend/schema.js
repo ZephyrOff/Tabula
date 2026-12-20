@@ -165,6 +165,9 @@ export const RULE_CHANGES = [
   ["border_color", "Bordure", "color", "#f44336"],
   ["text_color", "Couleur du texte", "color", "#ffc107"],
   ["secondary", "Texte secondaire", "text", ""],
+  ["hide_graph", "Cacher la courbe", "hide", true, ["sensor", "plug"]],
+  ["hide_slider", "Cacher le curseur", "hide", true, ["light", "strip"]],
+  ["hide_buttons", "Cacher les boutons", "hide", true, ["cover"]],
   ["slider_color", "Curseur : remplissage", "color", "#f44336", SLIDERS],
   ["track_color", "Curseur : fond", "color", "#5a1d1d", SLIDERS],
   ["button_color", "Boutons : fond", "color", "#f44336", BUTTONS],
@@ -196,6 +199,9 @@ export function ruled(w, index) {
   if (!rule) return w;
   const out = { ...w };
   for (const [key] of RULE_CHANGES) if (rule[key] !== undefined && rule[key] !== "") out[key] = rule[key];
+  if (rule.hide_graph) out.graph = false;
+  if (rule.hide_slider) out.slider = false;
+  if (rule.hide_buttons) out.buttons = false;
   if (rule.icon_color || rule.icon_bg) out.icon_always = true;
   if (rule.icon_color && ["pill", "sensor", "shortcut"].includes(w.type)) out.color = rule.icon_color;
   if (rule.card_color) out.card_opacity = w.card_opacity ?? 80;

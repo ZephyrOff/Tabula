@@ -50,6 +50,7 @@ RULE = vol.Schema(
         vol.Optional("icon"): ICON,
         vol.Optional("anim"): vol.In(["none", "pulse", "spin"]),
         vol.Optional("secondary"): TEXT,
+        **{vol.Optional(k): bool for k in ("hide_graph", "hide_slider", "hide_buttons")},
         **{vol.Optional(k): COLOR for k in ("card_color", "border_color", "text_color", *ELEMENT_COLORS)},
     }
 )

@@ -1,6 +1,6 @@
 // Panneau Tabula : tablettes, profils et dashboards.
-import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.7.0";
-import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, ELEMENTS, GESTURES, HALO, SPANS, STYLE_KEYS, TEMPLATE_TYPES, TYPES, PARTS, partOf, RULE_OPS, RULE_CHANGES, activeRule, defaultAction, haloFrom } from "./schema.js?v=0.7.0";
+import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.7.1";
+import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, ELEMENTS, GESTURES, HALO, SPANS, STYLE_KEYS, TEMPLATE_TYPES, TYPES, PARTS, partOf, RULE_OPS, RULE_CHANGES, activeRule, defaultAction, haloFrom } from "./schema.js?v=0.7.1";
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -496,7 +496,7 @@ class TabulaPanel extends HTMLElement {
   }
 
   async openIcons(target) {
-    const { MDI_NAMES } = await import("./mdi-names.js?v=0.7.0");
+    const { MDI_NAMES } = await import("./mdi-names.js?v=0.7.1");
     this.closeIcons();
     const box = document.createElement("div");
     box.className = "picker";
@@ -808,6 +808,7 @@ class TabulaPanel extends HTMLElement {
         kind === "color" ? this.colorField(`r${i}`, key, label, rule[key])
         : kind === "icon" ? this.iconPicker(`rule:${i}`, rule.icon)
         : kind === "anim" ? select(label, `r${i}.anim`, rule.anim, [["pulse", "Clignote"], ["spin", "Tourne"], ["none", "Aucune"]])
+        : kind === "hide" ? `<div class="colorrow"><span>${esc(label)}</span></div>`
         : input(label, `r${i}.secondary`, rule.secondary)
       }<button data-rdrop="${i}:${key}" title="Retirer ce changement">${icon("close")}</button></div>`;
       const summary = `${rule.entity ? name(rule.entity) : "l'état"} ${RULE_OPS.find(([op]) => op === (rule.op || "eq"))[1]} « ${rule.value ?? ""} »`;
