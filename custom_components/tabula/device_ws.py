@@ -29,6 +29,7 @@ TELEMETRY_KEYS = {
     "last_interaction",
     "app_version",
     "admin",
+    "screen_size",
 }
 
 

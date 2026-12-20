@@ -26,12 +26,12 @@ Dans le panneau, onglet **Réglages** :
 2. Dans l'application, saisir l'adresse de Home Assistant (`https://…`) et le code.
 3. Comparer l'empreinte du certificat affichée par la tablette avec celle du panneau.
 
-Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et envoyer ».
+Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et envoyer ». L'éditeur montre un aperçu aux dimensions de la tablette, avec glisser-déposer.
 
 ## Ce que la tablette apporte à Home Assistant
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.1.0
+## Version 0.2.0
 
-Première version d'essai. Widgets : titre, groupe, lumière, bouton, volet, chauffage, ventilateur, capteur et scène. Testée avec Home Assistant 2026.2.3.
+Éditeur visuel avec aperçu de la tablette ; avec l'application 0.2.0, les lumières se règlent en direct. Widgets : titre, groupe, lumière, bouton, volet, chauffage, ventilateur, capteur et scène. Testée avec Home Assistant 2026.2.3.

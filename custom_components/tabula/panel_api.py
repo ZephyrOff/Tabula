@@ -77,6 +77,7 @@ async def ws_get(hass, hub, connection, msg):
                     "profile": d["profile"],
                     "connected": device_id in hub.sessions,
                     "battery": hub.telemetry.get(device_id, {}).get("battery"),
+                    "screen_size": hub.telemetry.get(device_id, {}).get("screen_size"),
                 }
                 for device_id, d in hub.devices.items()
             ],
