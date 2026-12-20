@@ -1,6 +1,6 @@
 // Panneau Tabula : tablettes, profils et dashboards.
-import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.3.0";
-import { ACTIONS, BACKGROUNDS, CATEGORIES, GESTURES, SPANS, TYPES, defaultAction } from "./schema.js?v=0.3.0";
+import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.4.0";
+import { ACTIONS, BACKGROUNDS, CATEGORIES, GESTURES, SPANS, TYPES, defaultAction } from "./schema.js?v=0.4.0";
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -344,7 +344,7 @@ class TabulaPanel extends HTMLElement {
       ${input("Nom du profil", "profile.name", p.name)}
       ${select("Fond", "style.bg", style.bg || "aubergine", [...Object.entries(BACKGROUNDS).map(([k, b]) => [k, b[0]]), ["image", "Mon image"]])}
       ${style.bg === "image" ? this.imageField("style", "Image de fond", style.image) : ""}
-      ${select("Barre de navigation", "style.nav", style.nav || "bottom", [["bottom", "En bas"], ["left", "À gauche"], ["none", "Aucune (bouton accueil)"]])}
+      ${select("Dock (barre des pages)", "style.nav", style.nav || "bottom", [["bottom", "En bas"], ["top", "En haut"], ["left", "À gauche"], ["none", "Masqué (bouton accueil)"]])}
       ${this.colorField("style", "accent", "Couleur d'accent", style.accent || "#2196f3")}
       ${range("Opacité des cartes", "style.card", style.card ?? 45, 0, 100)}
       ${range("Arrondi", "style.radius", style.radius ?? 20, 0, 40)}
@@ -399,6 +399,7 @@ class TabulaPanel extends HTMLElement {
       case "entity": return this.entityInput(label, `w.${key}`, w[key], extra);
       case "entities": return this.entityMany(label, key, w[key] || [], extra);
       case "color": return this.colorField("w", key, label, w[key]);
+      case "range": return field(`${label} : ${w[key] ?? extra[2]}`, `<input type="range" data-k="w.${key}" min="${extra[0]}" max="${extra[1]}" value="${w[key] ?? extra[2]}">`);
       case "image": return this.imageField("w", label, w[key]);
       case "page": return select(label, "w._page", w.tap_action?.action === "navigate" ? w.tap_action.page : "", [["", "Aucune"], ...this.profile.pages.map((x) => [x.id, x.name])]);
       case "source": {
@@ -778,10 +779,10 @@ class TabulaPanel extends HTMLElement {
         const def = (TYPES[w.type].f || []).find((f) => f[0] === key);
         const kind = def?.[2];
         if (kind === "bool") w[key] = value === "1";
-        else if (kind === "number" || kind === "int" || key === "span") {
+        else if (kind === "number" || kind === "int" || kind === "range" || key === "span") {
           if (value === "") delete w[key];
           else w[key] = Math.round(Number(value));
-          if (kind === "int" && w[key] !== undefined) w[key] = Math.max(def[3][0], Math.min(def[3][1], w[key]));
+          if ((kind === "int" || kind === "range") && w[key] !== undefined) w[key] = Math.max(def[3][0], Math.min(def[3][1], w[key]));
         } else if (value === "" && (key === "entity" || kind === "entity" || kind === "color")) delete w[key];
         else w[key] = key === "icon" ? value.replace(/^mdi:/, "") : value;
       }

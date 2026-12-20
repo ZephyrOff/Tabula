@@ -32,14 +32,18 @@ Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et env
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.3.0
+## Version 0.4.0
 
-Demande l'application Tabula 0.3.0.
+Demande l'application Tabula 0.4.0.
 
 - **26 widgets** : titre, groupe, horloge, bannière, pastille, notification, pièce, raccourci ; lumière, bande à dégradé, toutes les lumières ; bouton, prise, volet, chauffage, ventilateur ; aspirateur, média, télécommande, application, source ; scène, toutes les scènes ; capteur, batteries, caméra.
 - **Actions** : appui, double appui et appui long sur les widgets : basculer, plus d'infos, aller à une page, appeler un service, ne rien faire.
 - **Profils** : créer, dupliquer, renommer, supprimer, et en attribuer un à chaque tablette.
 - **Mise en page** : orientation horizontale ou verticale, 1 à 6 colonnes de largeurs différentes, fond, image, couleur, opacité, arrondi, taille du contenu, barre de navigation.
+- **Dock** : la barre des pages, en bas, en haut, à gauche ou masquée.
+- **Courbes** : couleur et opacité au choix.
+- **Bannières** : assombrissement de l'image, hauteur, taille, couleur, fond, position et ombre du texte.
+- **Boutons** : taille réglable (70 à 160 %) sur volet, radiateur, ventilateur, aspirateur, média et télécommande.
 - **Visibilité** : un widget peut ne s'afficher que selon l'état d'une entité.
 
 ### Limites

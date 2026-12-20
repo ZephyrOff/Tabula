@@ -7,15 +7,22 @@ export const SPANS = [[12, "Pleine"], [6, "Moitié"], [4, "Tiers"], [3, "Quart"]
 // champ : [clé, libellé, genre, options]
 const F = {
   image: (label) => ["image", label, "image"],
-  graph: [["graph", "Courbe en fond", "bool", false], ["hours", "Durée de la courbe", "number", [[6, "6 h"], [12, "12 h"], [24, "24 h"], [72, "3 jours"], [168, "7 jours"]]]],
+  graph: [["graph", "Courbe en fond", "bool", false], ["graph_color", "Couleur de la courbe", "color"], ["graph_opacity", "Opacité de la courbe (%)", "range", [5, 100, 55]], ["hours", "Durée de la courbe", "number", [[6, "6 h"], [12, "12 h"], [24, "24 h"], [72, "3 jours"], [168, "7 jours"]]]],
   color: ["color", "Couleur", "color"],
+  buttons: ["button_size", "Taille des boutons (%)", "range", [70, 160, 100]],
 };
 
 // n : nom, i : icône, cat : catégorie, d : domaines de l'entité principale (absent : pas d'entité principale)
 export const TYPES = {
   group: { n: "Carte groupe", i: "card-outline", cat: "Mise en page", name: "Titre (facultatif)", noIcon: true, f: [["background", "Fond de carte", "bool", true]], add: { items: [] } },
   title: { n: "Titre de section", i: "format-title", cat: "Mise en page", name: "Titre", add: { name: "Section", icon: "lightbulb" } },
-  banner: { n: "Bannière", i: "image-outline", cat: "Mise en page", name: "Texte", noIcon: true, f: [F.image("Image")] },
+  banner: { n: "Bannière", i: "image-outline", cat: "Mise en page", name: "Texte", noIcon: true,
+    f: [F.image("Image"), ["shade", "Assombrir l'image (%)", "range", [0, 90, 0]], ["height", "Hauteur", "range", [80, 400, 148]],
+      ["text_size", "Taille du texte", "range", [12, 80, 32]], ["text_color", "Couleur du texte", "color"],
+      ["text_bg", "Fond derrière le texte", "color"], ["text_bg_opacity", "Opacité de ce fond (%)", "range", [0, 100, 60]],
+      ["text_align", "Texte : position horizontale", "select", [["center", "Au centre"], ["left", "À gauche"], ["right", "À droite"]]],
+      ["text_valign", "Texte : position verticale", "select", [["middle", "Au milieu"], ["top", "En haut"], ["bottom", "En bas"]]],
+      ["text_shadow", "Ombre du texte", "bool", true]] },
   room: {
     n: "Bouton de pièce", i: "floor-plan", cat: "Navigation", name: "Nom de la pièce", add: { name: "Pièce", icon: "sofa", span: 6 },
     f: [["style", "Apparence", "select", [["band", "Bandeau"], ["card", "Grande carte avec ampoule"]]], F.image("Photo de la pièce"),
@@ -43,17 +50,17 @@ export const TYPES = {
   scene: { n: "Scène", i: "palette", cat: "Lumières", d: ["scene", "script"], add: { color: "#4f7a6a", color2: "#d9d3b0", span: 6 }, f: [["color", "Couleur de gauche", "color"], ["color2", "Couleur de droite", "color"]] },
   allscenes: { n: "Toutes les scènes", i: "dots-horizontal", cat: "Lumières", add: { name: "Toutes les scènes", span: 6 }, f: [["entities", "Scènes proposées", "entities", ["scene", "script"]]] },
   toggle: { n: "Bouton", i: "gesture-tap-button", cat: "Appareils", d: TOGGLES, add: { span: 6 }, f: [["style", "Apparence", "select", [["row", "Ligne"], ["tile", "Tuile"]]], F.color] },
-  cover: { n: "Volet", i: "window-shutter", cat: "Appareils", d: ["cover"], add: { buttons: true, projection: 30 }, f: [["buttons", "Boutons Ouvrir, Stop, Fermer", "bool", true], ["projection", "Position « Projection » (0 : pas de bouton)", "int", [0, 100]], F.color] },
-  climate: { n: "Radiateur", i: "radiator", cat: "Appareils", d: ["climate"], f: [F.color] },
-  fan: { n: "Ventilateur", i: "fan", cat: "Appareils", d: ["fan"], add: { extra: true }, f: [["extra", "Mode et sens de rotation", "bool", false], ["angle_entity", "Angle d'oscillation", "entity", ["input_select", "select", "number"]]] },
+  cover: { n: "Volet", i: "window-shutter", cat: "Appareils", d: ["cover"], add: { buttons: true, projection: 30 }, f: [["buttons", "Boutons Ouvrir, Stop, Fermer", "bool", true], ["projection", "Position « Projection » (0 : pas de bouton)", "int", [0, 100]], F.buttons, F.color] },
+  climate: { n: "Radiateur", i: "radiator", cat: "Appareils", d: ["climate"], f: [F.buttons, F.color] },
+  fan: { n: "Ventilateur", i: "fan", cat: "Appareils", d: ["fan"], add: { extra: true }, f: [["extra", "Mode et sens de rotation", "bool", false], ["angle_entity", "Angle d'oscillation", "entity", ["input_select", "select", "number"]], F.buttons] },
   plug: { n: "Prise", i: "power-plug", cat: "Appareils", d: ["switch", "input_boolean"], add: { graph: true }, f: [["power_entity", "Capteur de puissance", "entity", ["sensor"]], ...F.graph, F.color] },
   vacuum: {
     n: "Aspirateur", i: "robot-vacuum", cat: "Appareils", d: ["vacuum"],
     f: [["map_entity", "Plan (caméra ou image)", "entity", ["camera", "image"]], ["floor_entity", "Choix de l'étage", "entity", ["select", "input_select"]],
-      ["rooms", "Pièces à cocher (interrupteurs)", "entities", ["input_boolean", "switch"]], ["start_entity", "Script de lancement (facultatif)", "entity", ["script", "button", "input_button"]]],
+      ["rooms", "Pièces à cocher (interrupteurs)", "entities", ["input_boolean", "switch"]], ["start_entity", "Script de lancement (facultatif)", "entity", ["script", "button", "input_button"]], F.buttons],
   },
-  media: { n: "Lecteur média", i: "speaker", cat: "Média", d: ["media_player"], add: { art: true }, f: [["art", "Pochette", "bool", true]] },
-  remote: { n: "Télécommande", i: "remote-tv", cat: "Média", d: ["remote"], noIcon: true },
+  media: { n: "Lecteur média", i: "speaker", cat: "Média", d: ["media_player"], add: { art: true }, f: [["art", "Pochette", "bool", true], F.buttons] },
+  remote: { n: "Télécommande", i: "remote-tv", cat: "Média", d: ["remote"], noIcon: true, f: [F.buttons] },
   app: { n: "Application", i: "apps", cat: "Média", d: ["remote", "media_player"], name: "Nom", add: { name: "Application", icon: "apps", span: 3 }, f: [["activity", "Application (ex. com.netflix.ninja)", "text"]] },
   source: { n: "Source", i: "video-input-hdmi", cat: "Média", d: ["media_player", "select", "input_select"], name: "Nom affiché", add: { span: 4 }, f: [["source", "Source à sélectionner", "source"]] },
 };

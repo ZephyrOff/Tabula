@@ -1,5 +1,5 @@
 // Aperçu fidèle de la tablette : mêmes dimensions (1 px = 1 dp) et mêmes règles que l'application.
-import { BACKGROUNDS, TYPES } from "./schema.js?v=0.3.0";
+import { BACKGROUNDS, TYPES } from "./schema.js?v=0.4.0";
 
 export const DEVICES = {
   t805: ["Galaxy Tab S 10.5 (SM-T805)", 1280, 800],
@@ -32,12 +32,12 @@ const slider = (value, color) =>
 const chip = (html, on = false, color = "#2196f3") => `<span class="chip" style="${on ? `background:${rgba(color, 0.45)}` : ""}">${html}</span>`;
 const square = (name, on = false) => `<span class="square" style="${on ? "background:#ffffff55" : ""}">${icon(name)}</span>`;
 
-export function sparkline(values, color) {
+export function sparkline(values, color, opacity = 55) {
   if (!values || values.length < 2) return "";
   const low = Math.min(...values);
   const range = Math.max(...values) - low;
   const points = values.map((v, i) => `${(i * 100) / (values.length - 1)},${36 - (range ? (v - low) / range : 0.5) * 30}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polygon points="0,40 ${points} 100,40" fill="${color}" opacity=".14"/><polyline points="${points}" fill="none" stroke="${color}" stroke-opacity=".55" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polygon points="0,40 ${points} 100,40" fill="${color}" opacity="${(opacity * 0.26) / 100}"/><polyline points="${points}" fill="none" stroke="${color}" stroke-opacity="${opacity / 100}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 /** Contenu d'un widget. `ctx` : hass, accent, image(id), history(entité, heures). */
@@ -53,7 +53,8 @@ function content(w, ctx) {
   const lock = w.perm === "pin" ? `<span class="lock">${icon("lock")}</span>` : "";
   const dim = available ? "" : "opacity:.45";
   const card = (inner, extra = "", cls = "") => `<div class="card ${cls}" style="${extra}">${inner}${lock}</div>`;
-  const graph = (entity, color) => (w.graph ? sparkline(ctx.history(entity, w.hours || 24), color) : "");
+  const graph = (entity, color) => (w.graph ? sparkline(ctx.history(entity, w.hours || 24), w.graph_color || color, w.graph_opacity ?? 55) : "");
+  const sized = `--k:${(w.button_size || 100) / 100}`;
   const picture = (entity) => st(entity)?.attributes?.entity_picture;
 
   switch (w.type) {
@@ -61,7 +62,11 @@ function content(w, ctx) {
       return `<div class="title">${icon(w.icon || "label")}<b>${esc(w.name)}</b><hr></div>`;
     case "banner": {
       const url = ctx.image(w.image);
-      return card(`${url ? `<img src="${url}" alt="">` : ""}<h2>${esc(w.name || "")}</h2>`, "", "banner");
+      const across = { left: "flex-start", right: "flex-end" }[w.text_align] || "center";
+      const down = { top: "flex-start", bottom: "flex-end" }[w.text_valign] || "center";
+      const text = `font-size:${w.text_size || 32}px;color:${w.text_color || "#fff"};${w.text_shadow === false ? "text-shadow:none;" : ""}${w.text_bg ? `background:${rgba(w.text_bg, (w.text_bg_opacity ?? 60) / 100)}` : ""}`;
+      return card(`${url ? `<img src="${url}" alt="">` : ""}<i class="shade" style="background:rgba(0,0,0,${(w.shade || 0) / 100})"></i>${w.name ? `<h2 style="${text}">${esc(w.name)}</h2>` : ""}`,
+        `height:${w.height || 148}px;justify-content:${across};align-items:${down}`, "banner");
     }
     case "room": {
       const temp = num(st(w.temp_entity)?.state);
@@ -172,21 +177,21 @@ function content(w, ctx) {
       const sub = (!available ? "Indisponible" : s === "closed" ? "Fermé" : "Ouvert") + (position === null ? "" : ` · ${Math.round(position)} %`);
       const projection = w.projection ?? 0;
       const buttons = w.buttons === false ? "" : `<div class="buttons">${chip("Ouvrir")}${chip("Stop")}${projection && position !== null ? chip("Projection", Math.round(position) === projection, color) : ""}${chip("Fermer")}</div>`;
-      return card(`<div class="head">${bubble(w.icon || "window-shutter", s !== "closed", color)}${labels(name, sub)}${position === null ? "" : slider(position, color)}</div>${buttons}`, dim);
+      return card(`<div class="head">${bubble(w.icon || "window-shutter", s !== "closed", color)}${labels(name, sub)}${position === null ? "" : slider(position, color)}</div>${buttons}`, `${dim};${sized}`, "ctl");
     }
     case "climate": {
       const current = num(a.current_temperature);
       const target = num(a.temperature);
       const sub = (MODES[s] || (available ? s : "Indisponible")) + (current === null ? "" : ` · ${current} °C`);
       const mode = { off: "power", auto: "autorenew", cool: "snowflake" }[s] || "fire";
-      return card(`<div class="head">${bubble(w.icon || "thermostat", s !== "off" && available, w.color || "#4caf50")}${labels(name, sub)}${chip("−")}<span class="target">${target === null ? "—" : target.toFixed(1).replace(".", ",")}</span>${chip("+")}${square(mode)}</div>`, dim);
+      return card(`<div class="head">${bubble(w.icon || "thermostat", s !== "off" && available, w.color || "#4caf50")}${labels(name, sub)}<span class="step">−</span><span class="target">${target === null ? "—" : target.toFixed(1).replace(".", ",")}</span><span class="step">+</span>${square(mode)}</div>`, `${dim};${sized}`, "ctl");
     }
     case "fan": {
       const percent = on ? Math.round(num(a.percentage) ?? 100) : 0;
       const sub = !available ? "Indisponible" : on ? `${percent} %` : "Éteint";
       const angle = st(w.angle_entity)?.state;
       const extra = w.extra ? `<div class="fanrow">${chip(`${icon("leaf")} ${esc(a.preset_mode || "Mode")}`)}${square("arrow-left")}${square("arrow-right")}<span class="grow"></span>${angle ? chip(esc(angle)) : ""}</div>` : "";
-      return card(`<div class="head">${bubble(w.icon || "fan", on, "#29b6f6")}${labels(name, sub)}</div><div class="fanrow">${slider(percent, "#29b6f6")}${square("arrow-oscillating", a.oscillating)}</div>${extra}`, dim);
+      return card(`<div class="head">${bubble(w.icon || "fan", on, "#29b6f6")}${labels(name, sub)}</div><div class="fanrow">${slider(percent, "#29b6f6")}${square("arrow-oscillating", a.oscillating)}</div>${extra}`, `${dim};${sized}`, "ctl");
     }
     case "plug": {
       const power = num(st(w.power_entity)?.state);
@@ -200,19 +205,19 @@ function content(w, ctx) {
       return card(`<div class="chips">${chip(esc(VACUUM[s] || (available ? s : "Indisponible")))}${(floor?.attributes.options || []).map((o) => chip(esc(o), o === floor.state, accent)).join("")}</div>${
         w.map_entity ? `<div class="map">${map ? `<img src="${esc(map)}" alt="">` : icon("floor-plan")}</div>` : ""}${
         w.rooms?.length ? `<div class="chips">${w.rooms.map((id) => chip(esc(st(id)?.attributes.friendly_name || id), st(id)?.state === "on", accent)).join("")}</div>` : ""}
-        <div class="buttons">${chip(`${icon("play")} Nettoyer`)}${chip(`${icon("pause")} Pause`)}${chip(`${icon("home-lightning-bolt")} Base`)}</div>`, dim);
+        <div class="buttons">${chip(`${icon("play")} Nettoyer`)}${chip(`${icon("pause")} Pause`)}${chip(`${icon("home-lightning-bolt")} Base`)}</div>`, `${dim};${sized}`, "ctl");
     }
     case "media": {
       const url = a.entity_picture;
       const volume = Math.round((a.volume_level ?? 0) * 100);
       return card(`${w.art === false ? "" : `<div class="art">${url ? `<img src="${esc(url)}" alt="">` : icon("music-note")}</div>`}<div class="center"><b>${esc(a.media_title || name)}</b><small>${esc([a.media_artist, a.source].filter(Boolean).join(" · ") || (available ? s : "Indisponible"))}</small></div>
         <div class="transport">${square("skip-previous")}<span class="square big">${icon(s === "playing" ? "pause" : "play")}</span>${square("skip-next")}</div>
-        <div class="fanrow">${square(a.is_volume_muted ? "volume-off" : "volume-high", a.is_volume_muted)}${slider(volume, accent)}${a.source_list?.length ? square("import") : ""}</div>`, dim, "media");
+        <div class="fanrow">${square(a.is_volume_muted ? "volume-off" : "volume-high", a.is_volume_muted)}${slider(volume, accent)}${a.source_list?.length ? square("import") : ""}</div>`, `${dim};${sized}`, "media ctl");
     }
     case "remote": {
       const key = (cls, name_) => `<span class="${cls}">${icon(name_)}</span>`;
       return card(`<div class="dpad">${key("up", "chevron-up")}${key("left", "chevron-left")}${key("ok", "circle-medium")}${key("right", "chevron-right")}${key("down", "chevron-down")}</div>
-        <div class="transport">${["keyboard-backspace", "home", "menu", "cog", "play-pause"].map((i) => square(i)).join("")}</div>`, dim);
+        <div class="transport">${["keyboard-backspace", "home", "menu", "cog", "play-pause"].map((i) => square(i)).join("")}</div>`, `${dim};${sized}`, "ctl");
     }
     case "app":
       return card(`<span>${icon(w.icon || "apps")}</span><b>${esc(w.name || "Application")}</b>`, dim, "tile");
@@ -272,11 +277,10 @@ export function screenHTML(profile, pageIndex, hass, selected, [, width, height]
   const ctx = { hass, accent, selected, ...assets };
 
   const shown = profile.pages.filter((p) => p.nav !== false);
-  const current = shown.includes(page);
   let nav = "";
   if (mode === "none") {
     if (pageIndex) nav = `<span class="home" data-goto="0">${icon("home")}</span>`;
-  } else if (shown.length > 1 || !current) {
+  } else {
     nav = `<nav class="${mode}">${(shown.length ? shown : [profile.pages[0]]).map((p) => `<span class="${p === page ? "on" : ""}" data-goto="${profile.pages.indexOf(p)}" title="${esc(p.name)}" style="${p === page ? `background:${rgba(accent, 0.4)}` : ""}">${icon(p.icon || "home")}</span>`).join("")}</nav>`;
   }
 
@@ -284,7 +288,7 @@ export function screenHTML(profile, pageIndex, hass, selected, [, width, height]
     <div class="zoom" style="zoom:${zoom};width:${inner}px;height:${tall}px;--card:rgba(14,8,22,${(style.card ?? 45) / 100});--rad:${style.radius ?? 20}px">
     <div class="back" style="background:${background(style, assets.image)}"></div>
     <div class="cols" style="padding:0 22px 0 ${left}px;justify-content:${align === "start" ? "flex-start" : "center"}">${page.cols
-      .map((col, c) => `<div class="col" style="width:${unit * weights[c]}px;margin-left:${(c ? 22 : 0) + spread}px"><div class="flow" data-zone="c${c}" style="padding-bottom:${mode === "bottom" ? 100 : 40}px">${col.map((w) => widget(w, ctx)).join("")}</div></div>`)
+      .map((col, c) => `<div class="col" style="width:${unit * weights[c]}px;margin-left:${(c ? 22 : 0) + spread}px"><div class="flow" data-zone="c${c}" style="padding-top:${mode === "top" ? 92 : 20}px;padding-bottom:${mode === "bottom" ? 100 : 40}px">${col.map((w) => widget(w, ctx)).join("")}</div></div>`)
       .join("")}</div>${nav}</div></div>`;
 }
 
@@ -327,9 +331,10 @@ export const PREVIEW_CSS = `
 .screen .title{display:flex;align-items:center;gap:12px;padding:10px 8px 4px}
 .screen .title b{font-size:16px;white-space:nowrap}
 .screen .title hr{flex:1;height:5px;border:0;margin:0;border-radius:4px;background:#00000066}
-.screen .banner{height:148px;display:flex;align-items:center;justify-content:center;background:linear-gradient(120deg,#2b2140,#6b3a52)}
+.screen .banner{display:flex;background:linear-gradient(120deg,#2b2140,#6b3a52)}
 .screen .banner img,.screen .room img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.screen .banner h2{position:relative;margin:0;font-size:32px;text-shadow:0 2px 12px #000}
+.screen .banner .shade{position:absolute;inset:0}
+.screen .banner h2{position:relative;margin:4px;padding:4px 12px;border-radius:12px;line-height:1.2;text-shadow:0 2px 12px #000}
 .screen .room{min-height:66px;display:flex;align-items:center}
 .screen .room .head{width:100%}
 .screen .room img{left:35%;width:65%;opacity:.5;-webkit-mask-image:linear-gradient(90deg,transparent,#000 55%)}
@@ -374,8 +379,16 @@ export const PREVIEW_CSS = `
 .screen .up{grid-area:1/2}.screen .left{grid-area:2/1}.screen .ok{grid-area:2/2}.screen .right{grid-area:2/3}.screen .down{grid-area:3/2}
 .screen nav{position:absolute;display:flex;padding:7px;border-radius:99px;background:#140c1eee;border:1px solid #ffffff22;--mdc-icon-size:26px}
 .screen nav.bottom{left:50%;transform:translateX(-50%);bottom:14px}
+.screen nav.top{left:50%;transform:translateX(-50%);top:14px}
 .screen nav.left{left:14px;top:50%;transform:translateY(-50%);flex-direction:column}
 .screen nav span,.screen .home{width:54px;height:54px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#ffffffb0;cursor:pointer}
 .screen nav span.on{color:#fff}
 .screen .home{position:absolute;left:14px;bottom:14px;background:#1a1224ee;color:#fff;--mdc-icon-size:26px}
+.screen .ctl .chip{padding:calc(7px * var(--k)) calc(12px * var(--k));font-size:calc(13px * var(--k));--mdc-icon-size:calc(16px * var(--k))}
+.screen .ctl .buttons .chip{padding:calc(7px * var(--k)) 4px}
+.screen .ctl .square,.screen .ctl .step{flex:none;width:calc(32px * var(--k));height:calc(32px * var(--k));--mdc-icon-size:calc(18px * var(--k))}
+.screen .ctl .square.big{width:calc(52px * var(--k));height:calc(52px * var(--k));--mdc-icon-size:calc(28px * var(--k))}
+.screen .ctl .step{margin-left:8px;border-radius:50%;background:#ffffff22;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:calc(16px * var(--k))}
+.screen .ctl .step + .target{width:52px;font-size:16px;margin-left:0}
+.screen .ctl .dpad{grid-template-rows:repeat(3,calc(60px * var(--k)));max-width:calc(210px * var(--k));--mdc-icon-size:calc(28px * var(--k))}
 `;
