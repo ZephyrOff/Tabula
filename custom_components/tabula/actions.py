@@ -77,7 +77,8 @@ def light_targets(hass: HomeAssistant, widget: dict) -> list[str]:
         return []
     state = hass.states.get(main)
     members = state.attributes.get("entity_id", []) if state else []
-    return [main, *[e for e in members if e.startswith("light.")]]
+    chosen = [m.get("entity", "") for m in widget.get("members", [])]
+    return [main, *[e for e in [*members, *chosen] if e.startswith("light.")]]
 
 
 def _light(hass: HomeAssistant, widget: dict, action: str, data: dict) -> list[Call]:

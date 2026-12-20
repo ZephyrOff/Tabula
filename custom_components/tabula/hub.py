@@ -52,6 +52,7 @@ def widget_entities(widget: dict) -> set[str]:
     for key in ENTITY_LISTS:
         found.update(widget.get(key, []))
     found.add((widget.get("visible") or {}).get("entity"))
+    found.update(m.get("entity") for m in widget.get("members", []))
     found.update((widget.get(f"{g}_action") or {}).get("entity") for g in GESTURES)
     return {e for e in found if e}
 

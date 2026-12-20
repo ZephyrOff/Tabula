@@ -1,6 +1,6 @@
 // Panneau Tabula : tablettes, profils et dashboards.
-import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.4.0";
-import { ACTIONS, BACKGROUNDS, CATEGORIES, GESTURES, SPANS, TYPES, defaultAction } from "./schema.js?v=0.4.0";
+import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.5.0";
+import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, GESTURES, SPANS, TYPES, defaultAction } from "./schema.js?v=0.5.0";
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -14,6 +14,17 @@ const select = (label, key, current, list) => field(label, `<select data-k="${ke
 const input = (label, key, value, extra = "") => field(label, `<input data-k="${key}" value="${esc(value)}" ${extra}>`);
 const range = (label, key, value, min, max, step = 1) =>
   field(label, `<input type="range" data-live="${key}" min="${min}" max="${max}" step="${step}" value="${value}">`);
+
+// mots français courants vers les noms d'icônes
+const FRENCH = { lumiere: "lightbulb ceiling-light lamp", lampe: "lamp lightbulb", ampoule: "lightbulb", plafonnier: "ceiling-light", spot: "spotlight", ruban: "led-strip",
+  volet: "window-shutter blinds", fenetre: "window", porte: "door", garage: "garage", portail: "gate", cuisine: "fridge stove countertop silverware", salon: "sofa television",
+  chambre: "bed", bain: "shower bathtub", douche: "shower", toilettes: "toilet", bureau: "desk monitor", jardin: "flower tree grass", entree: "door coat-rack",
+  chauffage: "radiator fire thermostat", temperature: "thermometer", humidite: "water-percent", meteo: "weather", soleil: "weather-sunny", nuit: "weather-night sleep",
+  ventilateur: "fan", climatisation: "air-conditioner snowflake", prise: "power-plug power-socket", energie: "flash lightning-bolt", batterie: "battery",
+  aspirateur: "robot-vacuum vacuum", musique: "music speaker", enceinte: "speaker", tele: "television", film: "movie", camera: "camera cctv", securite: "shield security",
+  alarme: "alarm bell", serrure: "lock", cle: "key", poubelle: "trash-can delete", lessive: "washing-machine tumble-dryer", lave: "washing-machine dishwasher",
+  maison: "home", voiture: "car", personne: "account", enfant: "baby human-child", chien: "dog", chat: "cat", piscine: "pool", eau: "water", imprimante: "printer",
+  serveur: "server", reseau: "router-wireless lan", telephone: "cellphone phone", etage: "stairs floor-plan", escalier: "stairs", cafe: "coffee", canape: "sofa", lit: "bed" };
 
 const newPage = (name, iconName) => ({ id: uid("pg"), name, icon: iconName, nav: true, maxWidth: 600, align: "center", cols: [[], []] });
 const widgetsOf = (profile) => profile.pages.flatMap((g) => g.cols.flat()).flatMap((w) => [w, ...(w.items || [])]);
@@ -232,6 +243,7 @@ class TabulaPanel extends HTMLElement {
       const el = this.shadowRoot.querySelector(`[data-scroll="${key}"]`);
       if (el) el.scrollTop = top;
     }
+    if (this.picker) this.shadowRoot.append(this.picker.box);
     this._observer.disconnect();
     if (this.tab === "dash") {
       this._observer.observe(this.shadowRoot.getElementById("stage"));
@@ -336,30 +348,103 @@ class TabulaPanel extends HTMLElement {
       return `${tabs}
         ${input("Nom", "page.name", g.name)}
         ${this.iconPicker("page", g.icon)}
-        ${select("Dans la barre de navigation", "page.nav", g.nav === false ? 0 : 1, [[1, "Oui"], [0, "Non"]])}
-        <div class="moves"><button data-act="page-left">${icon("arrow-left")} Avant</button><button data-act="page-right">Après ${icon("arrow-right")}</button></div>
+        ${this.pageList()}
         ${p.pages.length > 1 ? `<button data-act="del-page">${this.armed === "page" ? "Confirmer ?" : "Supprimer la page"}</button>` : ""}`;
     }
     return `${tabs}
       ${input("Nom du profil", "profile.name", p.name)}
-      ${select("Fond", "style.bg", style.bg || "aubergine", [...Object.entries(BACKGROUNDS).map(([k, b]) => [k, b[0]]), ["image", "Mon image"]])}
+      ${select("Fond", "style.bg", style.bg || "aubergine", [...Object.entries(BACKGROUNDS).map(([k, b]) => [k, b[0]]), ["custom", "Mes couleurs"], ["image", "Mon image"]])}
       ${style.bg === "image" ? this.imageField("style", "Image de fond", style.image) : ""}
+      ${style.bg === "custom" ? this.colorField("style", "bg_color", "Couleur du fond (haut)", style.bg_color) + this.colorField("style", "bg_color2", "Couleur du fond (bas)", style.bg_color2) : ""}
       ${select("Dock (barre des pages)", "style.nav", style.nav || "bottom", [["bottom", "En bas"], ["top", "En haut"], ["left", "À gauche"], ["none", "Masqué (bouton accueil)"]])}
       ${this.colorField("style", "accent", "Couleur d'accent", style.accent || "#2196f3")}
+      <h3>Thème des widgets</h3>
+      ${this.colorField("style", "card_color", "Couleur des cartes", style.card_color)}
+      ${this.colorField("style", "text_color", "Couleur du texte", style.text_color)}
+      ${this.colorField("style", "border_color", "Bordure des cartes", style.border_color)}
       ${range("Opacité des cartes", "style.card", style.card ?? 45, 0, 100)}
       ${range("Arrondi", "style.radius", style.radius ?? 20, 0, 40)}
       ${range("Taille du contenu", "style.size", style.size || 100, 80, 140, 5)}`;
   }
 
-  iconPicker(scope, current) {
-    return `${field("Icône (nom mdi)", `<input data-k="${scope}.icon" value="${esc(current || "")}" placeholder="par défaut">`)}
-      <details data-key="icons-${scope}"><summary>Choisir une icône</summary><div class="icons">${ICONS.map((i) => `<button data-icon="${scope}:${i}" title="${i}" class="${i === current ? "on" : ""}">${icon(i)}</button>`).join("")}</div></details>`;
+  iconPicker(target, current) {
+    return `<div class="field"><span>Icône</span><div class="iconfield"><button data-openicons="${target}">${icon(current || "help")} <span>${esc(current || "Par défaut")}</span></button>
+      ${current ? `<button data-noicon="${target}" title="Icône par défaut">${icon("close")}</button>` : ""}</div></div>`;
+  }
+
+  /** Objet qui porte une icône : le widget choisi, la page, ou un membre du widget. */
+  iconTarget(target) {
+    const [scope, index] = target.split(":");
+    if (scope === "page") return this.page;
+    const w = this.find(this.sel).w;
+    return scope === "member" ? w.members[Number(index)] : w;
+  }
+
+  async openIcons(target) {
+    const { MDI_NAMES } = await import("./mdi-names.js?v=0.5.0");
+    this.closeIcons();
+    const box = document.createElement("div");
+    box.className = "picker";
+    box.innerHTML = `<div class="card sheet"><div class="row"><input data-search placeholder="Chercher : lampe, volet, sofa…" aria-label="Chercher une icône"><button data-closeicons>Fermer</button></div><p class="muted"></p><div class="icons"></div></div>`;
+    this.picker = { box, target, names: MDI_NAMES.split(" ") };
+    this.shadowRoot.append(box);
+    this.searchIcons("");
+    box.querySelector("input").focus();
+  }
+
+  searchIcons(text) {
+    const { box, names } = this.picker;
+    const query = text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    let found = ICONS;
+    if (query) {
+      const words = [query.replace(/^mdi:/, ""), ...Object.entries(FRENCH).filter(([fr]) => fr.startsWith(query)).flatMap(([, en]) => en.split(" "))];
+      // les noms qui commencent par le mot cherché d'abord
+      found = [...new Set(words.flatMap((w) => names.filter((n) => n.startsWith(w))).concat(words.flatMap((w) => names.filter((n) => n.includes(w)))))];
+    }
+    box.querySelector("p").textContent = !query ? "Icônes courantes. Tape un mot pour chercher dans toute la bibliothèque." : found.length > 240 ? `${found.length} résultats, 240 affichés : précise la recherche.` : `${found.length} résultat(s)`;
+    box.querySelector(".icons").innerHTML = found.slice(0, 240).map((n) => `<button data-pick="${n}" title="${n}">${icon(n)}<small>${n}</small></button>`).join("");
+  }
+
+  closeIcons() {
+    this.picker?.box.remove();
+    this.picker = null;
+  }
+
+  memberFields(w, label) {
+    const name = (id) => this._hass.states[id]?.attributes.friendly_name || id;
+    const list = w.members || [];
+    const rest = this.entityList(["light"]).filter((e) => e !== w.entity && !list.some((m) => m.entity === e));
+    return `<div class="field"><span>${esc(label)}</span>
+      ${list.map((m, i) => `<details data-key="member-${m.entity}"><summary>${esc(m.name || name(m.entity))}</summary>
+        ${input("Nom", `w.member.${i}.name`, m.name || "")}
+        ${this.iconPicker(`member:${i}`, m.icon)}
+        <div class="field"><span>Couleur de l'icône</span><div class="swatches"><input type="color" data-k="w.member.${i}.color" value="${m.color || "#ffc107"}" aria-label="Couleur">${m.color ? `<button data-mclear="${i}">Celle de la lumière</button>` : ""}</div></div>
+        <div class="moves"><button data-mmove="${i}:-1" title="Monter">${icon("arrow-up")}</button><button data-mmove="${i}:1" title="Descendre">${icon("arrow-down")}</button><button data-mdel="${i}">Retirer</button></div></details>`).join("")}
+      <input data-addmember list="list-members" placeholder="Ajouter une lumière…"><datalist id="list-members">${rest.map((e) => `<option value="${esc(e)}">${esc(name(e))}</option>`).join("")}</datalist></div>`;
+  }
+
+  pageList() {
+    const pages = this.profile.pages;
+    return `<div class="field"><span>Pages : ordre, et présence dans le dock (la première s'affiche au démarrage)</span>
+      ${pages.map((x, i) => `<div class="row pagerow"><input type="checkbox" data-dock="${i}" ${x.nav === false ? "" : "checked"} title="Dans le dock" aria-label="${esc(x.name)} dans le dock">
+        <span class="${i === this.pageIndex ? "cur" : ""}">${icon(x.icon || "file")} ${esc(x.name)}</span>
+        <button data-pmove="${i}:-1" ${i ? "" : "disabled"} title="Monter">${icon("arrow-up")}</button><button data-pmove="${i}:1" ${i < pages.length - 1 ? "" : "disabled"} title="Descendre">${icon("arrow-down")}</button></div>`).join("")}</div>`;
+  }
+
+  movePage(from, to) {
+    const pages = this.profile.pages;
+    if (from === to || !pages[from] || !pages[to]) return;
+    this.snap();
+    const current = pages[this.pageIndex];
+    pages.splice(to, 0, ...pages.splice(from, 1));
+    this.pageIndex = pages.indexOf(current);
+    this.changed();
   }
 
   colorField(scope, key, label, current) {
     return `<div class="field"><span>${esc(label)}</span><div class="swatches">${ACCENTS.map((c) => `<button class="swatch ${c === current ? "on" : ""}" style="background:${c}" data-color="${scope}.${key}:${c}" title="${c}"></button>`).join("")}
       <input type="color" data-k="${scope}.${key}" value="${current || "#ffffff"}" aria-label="${esc(label)}">
-      ${current && scope === "w" ? `<button data-color="${scope}.${key}:">Par défaut</button>` : ""}</div></div>`;
+      ${current ? `<button data-color="${scope}.${key}:">Par défaut</button>` : ""}</div></div>`;
   }
 
   imageField(scope, label, current) {
@@ -401,6 +486,7 @@ class TabulaPanel extends HTMLElement {
       case "color": return this.colorField("w", key, label, w[key]);
       case "range": return field(`${label} : ${w[key] ?? extra[2]}`, `<input type="range" data-k="w.${key}" min="${extra[0]}" max="${extra[1]}" value="${w[key] ?? extra[2]}">`);
       case "image": return this.imageField("w", label, w[key]);
+      case "members": return this.memberFields(w, label);
       case "page": return select(label, "w._page", w.tap_action?.action === "navigate" ? w.tap_action.page : "", [["", "Aucune"], ...this.profile.pages.map((x) => [x.id, x.name])]);
       case "source": {
         const attrs = this._hass.states[w.entity]?.attributes;
@@ -444,6 +530,13 @@ class TabulaPanel extends HTMLElement {
       html += `<details data-key="actions"><summary>Actions${custom ? ` (${custom})` : ""}</summary>${GESTURES.map((g) => this.actionFields(w, g)).join("")}</details>`;
       html += select("Droit sur la tablette", "w.perm", w.perm || "cmd", [["read", "Lecture seule"], ["cmd", "Commande"], ["pin", "Commande avec code PIN"]]);
     }
+    const style = this.profile.style || {};
+    const look = APPEARANCE.filter(([key]) => !(w.type === "banner" && key === "text_color"));
+    const themed = look.filter(([key]) => w[key] !== undefined && w[key] !== "");
+    const fallback = { card_opacity: style.card ?? 45, radius: style.radius ?? 20 };
+    html += `<details data-key="look"><summary>Apparence${themed.length ? " (personnalisée)" : " (thème du dashboard)"}</summary>
+      ${look.map(([key, label, kind, extra]) => this.widgetField(w, [key, label, kind, extra && [extra[0], extra[1], fallback[key] ?? extra[2]]])).join("")}
+      ${themed.length ? '<button data-act="theme-reset">Reprendre le thème du dashboard</button>' : ""}</details>`;
     const rule = w.visible || {};
     html += `<details data-key="visible"><summary>Visibilité${rule.entity ? " (conditionnelle)" : ""}</summary>
       ${this.entityInput("Afficher seulement si…", "w.visible.entity", rule.entity, [])}
@@ -500,6 +593,8 @@ class TabulaPanel extends HTMLElement {
     if (this.tab !== "dash" || event.button > 0) return;
     const path = event.composedPath().filter((n) => n.dataset);
     if (path.some((n) => n.dataset.goto !== undefined)) return;
+    const tab = path.find((n) => n.dataset.page !== undefined);
+    if (tab) { this.drag = { page: Number(tab.dataset.page), x: event.clientX, y: event.clientY }; return; }
     const add = path.find((n) => n.dataset.add)?.dataset.add;
     const id = path.find((n) => n.classList?.contains("it"))?.dataset.id;
     if (!add && !id) return;
@@ -513,6 +608,11 @@ class TabulaPanel extends HTMLElement {
     drag.moved = true;
     drag.to = null;
     this.clearMarks();
+    if (drag.page !== undefined) {
+      const over = this.shadowRoot.elementFromPoint(event.clientX, event.clientY)?.closest("[data-page]");
+      if (over) { over.classList.add("zone-on"); drag.to = Number(over.dataset.page); }
+      return;
+    }
     let zone = this.shadowRoot.elementFromPoint(event.clientX, event.clientY)?.closest(".screen [data-zone], .screen .col");
     if (zone?.classList.contains("col")) zone = zone.querySelector("[data-zone]");
     const isGroup = drag.add === "group" || (drag.id && this.find(drag.id)?.w.type === "group");
@@ -538,6 +638,12 @@ class TabulaPanel extends HTMLElement {
     this.drag = null;
     if (!drag) return;
     this.clearMarks();
+    if (drag.page !== undefined) {
+      if (!drag.moved) return;
+      this._swallow = true;
+      if (drag.to !== null) this.movePage(drag.page, drag.to);
+      return;
+    }
     if (!drag.moved) {
       // simple toucher sur un widget de l'aperçu : on le sélectionne
       if (drag.id) { this._swallow = true; this.sel = drag.id; this._tag = null; this.render(); }
@@ -571,6 +677,7 @@ class TabulaPanel extends HTMLElement {
   /* ---------- actions ---------- */
   onInput(event) {
     const el = event.composedPath()[0];
+    if (el.dataset.search !== undefined) return this.searchIcons(el.value);
     if (!el.dataset.live) return;
     const [scope, key] = el.dataset.live.split(".");
     this.snap(el.dataset.live);
@@ -594,6 +701,18 @@ class TabulaPanel extends HTMLElement {
     const path = event.composedPath().filter((n) => n.dataset);
     const goto = path.find((n) => n.dataset.goto !== undefined);
     if (goto) { this.pageIndex = Number(goto.dataset.goto); this.sel = null; return this.render(); }
+    if (this.picker && path.some((n) => n === this.picker.box)) {
+      const button = path.find((n) => n instanceof HTMLButtonElement);
+      if (button?.dataset.pick) {
+        this.snap();
+        this.iconTarget(this.picker.target).icon = button.dataset.pick;
+        this.closeIcons();
+        return this.changed();
+      }
+      // « Fermer », ou un clic à côté de la fenêtre
+      if (button || event.composedPath()[0] === this.picker.box) this.closeIcons();
+      return;
+    }
     const el = path.find((n) => n instanceof HTMLButtonElement);
     if (!el) {
       // toucher le fond de l'aperçu revient aux réglages de la page
@@ -601,7 +720,7 @@ class TabulaPanel extends HTMLElement {
       return;
     }
     if (el.disabled) return;
-    const { tab, page, act, add, cols, align, side, icon: picked, color, drop, noimage } = el.dataset;
+    const { tab, page, act, add, cols, align, side, color, drop, noimage } = el.dataset;
     if (tab) { this.tab = tab; this.armed = null; return this.load(); }
     if (page) { this.pageIndex = Number(page); this.sel = null; return this.render(); }
     if (side) { this.side = side; return this.render(); }
@@ -620,11 +739,22 @@ class TabulaPanel extends HTMLElement {
     }
     if (cols) { this.snap(); this.setColumns(this.page, Number(cols)); return this.changed(); }
     if (align) { this.snap(); this.page.align = align; return this.changed(); }
-    if (picked) {
-      this.snap();
-      const [scope, name] = picked.split(":");
-      const target = scope === "page" ? this.page : this.find(this.sel).w;
-      target.icon = target.icon === name ? "" : name;
+    const { openicons, noicon, mmove, mdel, mclear, pmove } = el.dataset;
+    if (openicons) return this.openIcons(openicons);
+    if (noicon) { this.snap(); delete this.iconTarget(noicon).icon; return this.changed(); }
+    if (pmove) {
+      const [from, step] = pmove.split(":").map(Number);
+      return this.movePage(from, from + step);
+    }
+    if (mmove || mdel || mclear) {
+      const list = this.find(this.sel).w.members;
+      if (mmove) {
+        const [i, step] = mmove.split(":").map(Number);
+        if (!list[i + step]) return;
+        this.snap();
+        [list[i], list[i + step]] = [list[i + step], list[i]];
+      } else if (mdel) { this.snap(); list.splice(Number(mdel), 1); }
+      else { this.snap(); delete list[Number(mclear)].color; }
       return this.changed();
     }
     if (color !== undefined) {
@@ -632,7 +762,8 @@ class TabulaPanel extends HTMLElement {
       const [path_, value] = color.split(":");
       const [scope, key] = path_.split(".");
       const target = scope === "w" ? this.find(this.sel).w : (this.profile.style ||= {});
-      target[key] = value;
+      if (value) target[key] = value;
+      else delete target[key];
       return this.changed();
     }
     if (drop) {
@@ -664,14 +795,6 @@ class TabulaPanel extends HTMLElement {
       if (!target) return;
       this.snap();
       target.push(...found.list.splice(found.i, 1));
-      this.changed();
-    };
-    const movePage = (d) => {
-      const pages = this.profile.pages, j = this.pageIndex + d;
-      if (!pages[j]) return;
-      this.snap();
-      [pages[this.pageIndex], pages[j]] = [pages[j], pages[this.pageIndex]];
-      this.pageIndex = j;
       this.changed();
     };
     const unsaved = () => {
@@ -738,8 +861,10 @@ class TabulaPanel extends HTMLElement {
           other.align = this.page.align || "center";
         }
         return this.changed();
-      case "page-left": return movePage(-1);
-      case "page-right": return movePage(1);
+      case "theme-reset":
+        this.snap();
+        APPEARANCE.forEach(([key]) => { if (!(found.w.type === "banner" && key === "text_color")) delete found.w[key]; });
+        return this.changed();
       case "up": return swap(-1);
       case "down": return swap(1);
       case "left": return shift(-1);
@@ -755,7 +880,11 @@ class TabulaPanel extends HTMLElement {
     if (scope === "w") {
       const w = this.find(this.sel).w;
       const [key, sub] = rest;
-      if (key === "_page") {
+      if (key === "member") {
+        const member = w.members[Number(sub)];
+        if (value) member[rest[2]] = value;
+        else delete member[rest[2]];
+      } else if (key === "_page") {
         if (value) w.tap_action = { action: "navigate", page: value };
         else delete w.tap_action;
       } else if (key === "visible") {
@@ -776,7 +905,7 @@ class TabulaPanel extends HTMLElement {
         } else if (value) w[key][sub] = value;
         else delete w[key][sub];
       } else {
-        const def = (TYPES[w.type].f || []).find((f) => f[0] === key);
+        const def = [...(TYPES[w.type].f || []), ...APPEARANCE].find((f) => f[0] === key);
         const kind = def?.[2];
         if (kind === "bool") w[key] = value === "1";
         else if (kind === "number" || kind === "int" || kind === "range" || key === "span") {
@@ -827,6 +956,18 @@ class TabulaPanel extends HTMLElement {
         else (this.profile.style ||= {}).image = id;
         this.changed();
       });
+    }
+    if (el.dataset.dock !== undefined) {
+      this.snap();
+      this.profile.pages[Number(el.dataset.dock)].nav = el.checked;
+      return this.changed();
+    }
+    if (el.dataset.addmember !== undefined) {
+      if (!this._hass.states[value]) return;
+      this.snap();
+      const w = this.find(this.sel).w;
+      w.members = [...(w.members || []), { entity: value }];
+      return this.changed();
     }
     if (push) {
       if (!this._hass.states[value]) return;
@@ -894,8 +1035,15 @@ main.dash{max-width:none}
 #stage{position:relative;overflow:hidden}
 #device{position:absolute;top:0;left:0;transform-origin:0 0;background:#050506;border-radius:36px;padding:22px}
 #device .screen{border-radius:8px}
-.icons{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;--mdc-icon-size:18px;margin-top:6px}
-.icons button{padding:5px 0;display:flex;justify-content:center}
+.picker{position:fixed;inset:0;z-index:20;background:#0008;display:flex;align-items:center;justify-content:center;padding:16px}
+.sheet{width:min(760px,100%);height:min(620px,100%);display:flex;flex-direction:column;gap:8px;box-sizing:border-box}
+.sheet input{flex:1}.sheet p{margin:0}
+.icons{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));grid-auto-rows:max-content;gap:4px;--mdc-icon-size:28px}
+.icons button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;min-width:0}
+.icons small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--secondary-text-color)}
+.iconfield{display:flex;gap:6px;--mdc-icon-size:20px}.iconfield button:first-child{flex:1;display:flex;gap:8px;align-items:center}
+.pages button{touch-action:none;user-select:none}.pages button.zone-on{outline:2px dashed var(--primary-color)}
+.pagerow span{--mdc-icon-size:18px;display:flex;gap:6px;align-items:center}.pagerow span.cur{font-weight:600}
 .inspector h2{margin:0;display:flex;gap:8px;align-items:center}
 .inspector p{margin:0}
 details{border:1px solid var(--divider-color);border-radius:8px;padding:8px}

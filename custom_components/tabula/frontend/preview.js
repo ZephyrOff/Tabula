@@ -1,5 +1,5 @@
 // Aperçu fidèle de la tablette : mêmes dimensions (1 px = 1 dp) et mêmes règles que l'application.
-import { BACKGROUNDS, TYPES } from "./schema.js?v=0.4.0";
+import { BACKGROUNDS, TYPES } from "./schema.js?v=0.5.0";
 
 export const DEVICES = {
   t805: ["Galaxy Tab S 10.5 (SM-T805)", 1280, 800],
@@ -151,10 +151,16 @@ function content(w, ctx) {
         const bri = lit ? percentOf(attrs.brightness) : 0;
         const dimmable = (attrs.supported_color_modes || []).some((m) => m !== "onoff");
         const sub = !entity || entity.state === "unavailable" ? "Indisponible" : !lit ? "Éteint" : dimmable ? `${bri} %` : "Allumé";
-        const chevron = !kid && w.type === "light" && w.expand !== false && attrs.entity_id?.length ? square("chevron-down") : "";
-        return `<div class="head ${kid ? "kid" : ""}">${bubble(w.icon || (w.type === "strip" ? "led-strip-variant" : "lightbulb"), lit, color)}${labels(label, sub)}${chevron}${dimmable && w.slider !== false ? slider(bri, color) : ""}</div>`;
+        const chevron = !kid && w.expand !== false && (w.members?.length || (w.type === "light" && attrs.entity_id?.length)) ? square("chevron-down") : "";
+        const member = kid ? (w.members || []).find((m) => m.entity === id) : null;
+        const glyph = (kid ? member?.icon : w.icon) || (w.type === "strip" ? "led-strip-variant" : "lightbulb");
+        return `<div class="head ${kid ? "kid" : ""}">${bubble(glyph, lit, member?.color || color)}${labels(label, sub)}${chevron}${dimmable && w.slider !== false ? slider(bri, color) : ""}</div>`;
       };
-      return card(row(w.entity, name), dim);
+      // le volet des membres est montré ouvert quand le widget est sélectionné
+      const drawer = w.members?.length && w.id === ctx.selected
+        ? `<div class="drawer" style="background:${rgba(w.members_bg || "#ffffff", 0.12)}">${w.members.map((m) => row(m.entity, m.name || st(m.entity)?.attributes.friendly_name || m.entity, true)).join("")}</div>`
+        : "";
+      return card(row(w.entity, name) + drawer, dim);
     }
     case "scene":
     case "allscenes": {
@@ -176,7 +182,8 @@ function content(w, ctx) {
       const color = w.color || "#2196f3";
       const sub = (!available ? "Indisponible" : s === "closed" ? "Fermé" : "Ouvert") + (position === null ? "" : ` · ${Math.round(position)} %`);
       const projection = w.projection ?? 0;
-      const buttons = w.buttons === false ? "" : `<div class="buttons">${chip("Ouvrir")}${chip("Stop")}${projection && position !== null ? chip("Projection", Math.round(position) === projection, color) : ""}${chip("Fermer")}</div>`;
+      const shown = [w.button_open !== false && chip("Ouvrir"), w.button_stop !== false && chip("Stop"), projection && position !== null && chip("Projection", Math.round(position) === projection, color), w.button_close !== false && chip("Fermer")].filter(Boolean).join("");
+      const buttons = w.buttons === false || !shown ? "" : `<div class="buttons">${shown}</div>`;
       return card(`<div class="head">${bubble(w.icon || "window-shutter", s !== "closed", color)}${labels(name, sub)}${position === null ? "" : slider(position, color)}</div>${buttons}`, `${dim};${sized}`, "ctl");
     }
     case "climate": {
@@ -244,10 +251,19 @@ function widget(w, ctx) {
   const span = w.span ?? 12;
   const width = span ? `width:calc((100% + 9px) * ${span / 12} - 9px)` : "";
   const cls = `it ${w.id === ctx.selected ? "cur" : ""} ${visible(w, ctx.hass) ? "" : "faded"}`;
-  return `<div class="${cls}" data-id="${esc(w.id)}" style="${width}">${inner}</div>`;
+  // apparence propre au widget
+  const look = [];
+  const theme = ctx.theme;
+  if (w.card_color || w.card_opacity !== undefined) look.push(`--card:${rgba(w.card_color || theme.card_color || "#0e0816", (w.card_opacity ?? theme.card ?? 45) / 100)}`);
+  if (w.text_color && w.type !== "banner") look.push(`color:${w.text_color}`);
+  if (w.radius !== undefined) look.push(`--rad:${w.radius}px`);
+  if (w.border_color) look.push(`--line:1px solid ${w.border_color}`);
+  const own = w.card_color || w.card_opacity !== undefined ? "own" : "";
+  return `<div class="${cls} ${own}" data-id="${esc(w.id)}" style="${[width, ...look].join(";")}">${inner}</div>`;
 }
 
 export function background(style, image) {
+  if (style.bg === "custom") return `linear-gradient(160deg,${style.bg_color || "#1b1030"},${style.bg_color2 || style.bg_color || "#1b1030"})`;
   if (style.bg === "image") {
     const url = image(style.image);
     if (url) return `linear-gradient(#0007,#0007),url(${url}) center/cover`;
@@ -274,7 +290,7 @@ export function screenHTML(profile, pageIndex, hass, selected, [, width, height]
   const unit = max > 0 ? Math.min(free / total, max) : free / total;
   const align = page.align || "center";
   const spread = align === "spread" ? (free - unit * total) / (count + 1) : 0;
-  const ctx = { hass, accent, selected, ...assets };
+  const ctx = { hass, accent, selected, theme: style, ...assets };
 
   const shown = profile.pages.filter((p) => p.nav !== false);
   let nav = "";
@@ -285,7 +301,7 @@ export function screenHTML(profile, pageIndex, hass, selected, [, width, height]
   }
 
   return `<div class="screen" style="width:${width}px;height:${height}px">
-    <div class="zoom" style="zoom:${zoom};width:${inner}px;height:${tall}px;--card:rgba(14,8,22,${(style.card ?? 45) / 100});--rad:${style.radius ?? 20}px">
+    <div class="zoom" style="zoom:${zoom};width:${inner}px;height:${tall}px;--card:${rgba(style.card_color || "#0e0816", (style.card ?? 45) / 100)};--rad:${style.radius ?? 20}px;color:${style.text_color || "#fff"};--line:${style.border_color ? `1px solid ${style.border_color}` : "0 none"}">
     <div class="back" style="background:${background(style, assets.image)}"></div>
     <div class="cols" style="padding:0 22px 0 ${left}px;justify-content:${align === "start" ? "flex-start" : "center"}">${page.cols
       .map((col, c) => `<div class="col" style="width:${unit * weights[c]}px;margin-left:${(c ? 22 : 0) + spread}px"><div class="flow" data-zone="c${c}" style="padding-top:${mode === "top" ? 92 : 20}px;padding-bottom:${mode === "bottom" ? 100 : 40}px">${col.map((w) => widget(w, ctx)).join("")}</div></div>`)
@@ -306,7 +322,7 @@ export const PREVIEW_CSS = `
 .screen .it.faded{opacity:.4}
 .screen .insb{box-shadow:-5px 0 0 #fff,0 -5px 0 #fff}
 .screen .zone-on{background:#ffffff14;border-radius:14px}
-.screen .card{position:relative;overflow:hidden;border:0;background:var(--card);border-radius:var(--rad);padding:8px 10px;box-sizing:border-box;width:100%;box-shadow:none}
+.screen .card{position:relative;overflow:hidden;border:var(--line);background:var(--card);border-radius:var(--rad);padding:8px 10px;box-sizing:border-box;width:100%;box-shadow:none}
 .screen .inbg{padding:6px}.screen .inbg .flow{gap:4px}.screen .inbg .card{background:none}
 .screen .gtitle{font-size:14px;font-weight:700;padding:4px 4px 8px}
 .screen .empty{width:100%;padding:14px;text-align:center;opacity:.6;font-size:13px}
@@ -316,7 +332,9 @@ export const PREVIEW_CSS = `
 .screen .bubble.big{width:58px;height:58px;--mdc-icon-size:32px}
 .screen .labels{flex:1 1 0;min-width:0;margin-left:12px}
 .screen .labels b,.screen .labels small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.screen small{font-size:13px;color:#ffffffcc}
+.screen small{font-size:13px;opacity:.8}
+.screen .it.own>.card,.screen .it.own>.pill{background:var(--card)}
+.screen .drawer{margin-top:6px;border-radius:14px;padding:2px 6px}
 .screen .lock{position:absolute;right:4px;top:4px;opacity:.55;--mdc-icon-size:14px}
 .screen .slider{flex:1.1 1 0;position:relative;height:38px;margin-left:10px;border-radius:12px;overflow:hidden;background:#ffffff22}
 .screen .slider i{position:absolute;left:0;top:0;bottom:0}
@@ -345,7 +363,7 @@ export const PREVIEW_CSS = `
 .screen .room.tall b{font-size:19px}
 .screen .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-height:74px;padding:12px 4px;text-align:center;--mdc-icon-size:26px}
 .screen .tile b{font-size:14px}
-.screen .pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;background:var(--card);border-radius:99px;padding:9px 15px;font-weight:700;font-size:13px;white-space:nowrap;--mdc-icon-size:19px}
+.screen .pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;background:var(--card);border:var(--line);border-radius:99px;padding:9px 15px;font-weight:700;font-size:13px;white-space:nowrap;--mdc-icon-size:19px}
 .screen .notif{display:flex;align-items:center;border-radius:99px;padding-right:16px;background:linear-gradient(90deg,#0b2a22d9,#14523ad9 50%,#0e2a30d9)}
 .screen .badge{border:1px solid #ffffff33;background:#0006;border-radius:12px;padding:5px 9px;font-weight:700}
 .screen .spark{position:absolute;left:0;right:0;bottom:0;width:100%;height:75%}
