@@ -233,7 +233,16 @@ class TabulaPanel extends HTMLElement {
       this._hass
         .callWS({ type: "history/history_during_period", start_time: start, entity_ids: [entity], minimal_response: true, no_attributes: true })
         .then((result) => {
-          const values = (result[entity] || []).map((x) => Number(x.s)).filter((v) => !isNaN(v));
+          const known = (result[entity] || []).map((x) => ({ at: x.lu, v: Number(x.s) })).filter((x) => !isNaN(x.v));
+          // comme la tablette : 60 valeurs à intervalles réguliers
+          const from = Date.now() / 1000 - hours * 3600;
+          let next = 0;
+          const values = known.length && known[0].at
+            ? Array.from({ length: 60 }, (_, i) => {
+              while (next < known.length - 1 && known[next + 1].at <= from + (i * hours * 3600) / 59) next++;
+              return known[next].v;
+            })
+            : known.map((x) => x.v);
           this.curves[key].values = values;
           this.renderPreview();
         }, () => {});

@@ -7,7 +7,7 @@ export const SPANS = [[12, "Pleine"], [9, "Trois quarts"], [8, "Deux tiers"], [6
 // champ : [clé, libellé, genre, options]
 const F = {
   image: (label) => ["image", label, "image"],
-  graph: [["graph", "Courbe en fond", "bool", false], ["graph_color", "Couleur de la courbe", "color"], ["graph_opacity", "Opacité de la courbe (%)", "range", [5, 100, 55]], ["hours", "Durée de la courbe", "number", [[6, "6 h"], [12, "12 h"], [24, "24 h"], [72, "3 jours"], [168, "7 jours"]]]],
+  graph: [["graph", "Courbe en fond", "bool", false], ["graph_color", "Couleur de la courbe", "color"], ["graph_style", "Tracé de la courbe", "select", [["full", "Avancé (tous les détails)"], ["smooth", "Lissé"]]], ["graph_opacity", "Opacité de la courbe (%)", "range", [5, 100, 55]], ["hours", "Durée de la courbe", "number", [[6, "6 h"], [12, "12 h"], [24, "24 h"], [72, "3 jours"], [168, "7 jours"]]]],
   color: ["color", "Couleur", "color"],
   members: [["members", "Membres (double appui pour les afficher)", "members"], ["expand", "Flèche pour déplier", "bool", true], ["members_bg", "Fond du volet des membres", "color"]],
   gradient: (when) => [
@@ -95,7 +95,7 @@ export const ELEMENTS = [
 ];
 // réglages d'un type de widget qui vont dans l'onglet Style
 export const STYLE_KEYS = ["color", "color2", "button_size", "shade", "height", "text_size", "text_color", "text_bg", "text_bg_opacity",
-  "text_align", "text_valign", "text_shadow", "secondary_color", "graph_color", "graph_opacity", "members_bg", "gap"];
+  "text_align", "text_valign", "text_shadow", "secondary_color", "graph_color", "graph_opacity", "graph_style", "members_bg", "gap"];
 
 export const CATEGORIES = [...new Set(Object.values(TYPES).map((t) => t.cat))];
 

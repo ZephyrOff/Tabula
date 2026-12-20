@@ -33,12 +33,26 @@ const slider = (value, color) =>
 const chip = (html, on = false, color = "#2196f3") => `<span class="chip" style="${on ? `background:var(--active,${rgba(color, 0.45)})` : ""}">${html}</span>`;
 const square = (name, on = false) => `<span class="square" style="${on ? "background:var(--active,#ffffff55)" : ""}">${icon(name)}</span>`;
 
-export function sparkline(values, color, opacity = 55) {
+// courbe lissée : moyennes sur quelques tranches (l'application fait de même)
+function averaged(values, count = 14) {
+  if (values.length <= count) return values;
+  return Array.from({ length: count }, (_, i) => {
+    const part = values.slice(Math.floor((i * values.length) / count), Math.floor(((i + 1) * values.length) / count));
+    return part.reduce((a, b) => a + b, 0) / part.length;
+  });
+}
+
+export function sparkline(raw, color, opacity = 55, smooth = false) {
+  const values = smooth && raw ? averaged(raw) : raw;
   if (!values || values.length < 2) return "";
   const low = Math.min(...values);
   const range = Math.max(...values) - low;
-  const points = values.map((v, i) => `${(i * 100) / (values.length - 1)},${36 - (range ? (v - low) / range : 0.5) * 30}`).join(" ");
-  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><polygon points="0,40 ${points} 100,40" fill="${color}" opacity="${(opacity * 0.26) / 100}"/><polyline points="${points}" fill="none" stroke="${color}" stroke-opacity="${opacity / 100}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+  const at = values.map((v, i) => [(i * 100) / (values.length - 1), 36 - (range ? (v - low) / range : 0.5) * 30]);
+  // lissée : des arcs qui passent par les milieux, sans dépasser les valeurs
+  const line = smooth
+    ? `M${at[0]}${at.slice(1, -1).map(([x, y], i) => ` Q${x},${y} ${(x + at[i + 2][0]) / 2},${(y + at[i + 2][1]) / 2}`).join("")} L${at.at(-1)}`
+    : `M${at.join(" L")}`;
+  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none"><path d="${line} L100,40 L0,40 Z" fill="${color}" opacity="${(opacity * 0.26) / 100}"/><path d="${line}" fill="none" stroke="${color}" stroke-opacity="${opacity / 100}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 /** Contenu d'un widget. `ctx` : hass, accent, image(id), history(entité, heures). */
@@ -54,7 +68,7 @@ function content(w, ctx) {
   const lock = w.perm === "pin" ? `<span class="lock">${icon("lock")}</span>` : "";
   const dim = available ? "" : "opacity:.45";
   const card = (inner, extra = "", cls = "") => `<div class="card ${cls}" style="${extra}">${inner}${lock}</div>`;
-  const graph = (entity, color) => (w.graph ? sparkline(ctx.history(entity, w.hours || 24), w.graph_color || color, w.graph_opacity ?? 55) : "");
+  const graph = (entity, color) => (w.graph ? sparkline(ctx.history(entity, w.hours || 24), w.graph_color || color, w.graph_opacity ?? 55, w.graph_style === "smooth") : "");
   const sized = `--k:${(w.button_size || 100) / 100}`;
   const picture = (entity) => st(entity)?.attributes?.entity_picture;
 

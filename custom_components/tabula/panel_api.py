@@ -76,6 +76,7 @@ BASE_WIDGET = {
     vol.Optional("kind"): vol.In(["state", "presence", "power", "open", "battery"]),
     vol.Optional("graph"): bool,
     vol.Optional("graph_color"): COLOR,
+    vol.Optional("graph_style"): vol.In(["full", "smooth"]),
     vol.Optional("graph_opacity"): vol.All(int, vol.Range(min=5, max=100)),
     vol.Optional("button_size"): vol.All(int, vol.Range(min=70, max=160)),
     vol.Optional("shade"): vol.All(int, vol.Range(min=0, max=90)),

@@ -44,6 +44,7 @@ Demande l'application Tabula 0.7.0 : mettre à jour l'intégration et l'applicat
 - **Liste avec recherche** pour les entités, les actions et les sources.
 - **Onglet Style** par élément (carte, icône, texte, curseur, boutons), une pastille par couleur.
 - **Curseurs de réglage** : l'aperçu suit le geste.
+- **Courbes** « avancées » (tous les détails) ou « lissées », au choix pour chaque capteur et prise.
 - **Espacement** réglable dans la carte groupe, **marges** au-dessus et en dessous de chaque widget.
 - Le widget Bouton accepte les automatisations (activer ou désactiver).
 
