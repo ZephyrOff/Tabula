@@ -15,9 +15,11 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import TemplateError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.template import Template
 
 from .actions import ActionError, build_calls, more_info_entity
 from .assets import async_entity_picture, async_history, async_load_image
@@ -34,12 +36,16 @@ from .const import (
     ENTITY_KEYS,
     ENTITY_LISTS,
     GESTURES,
+    TEMPLATE_FIELDS,
+    TEMPLATE_TYPES,
 )
+
+TEMPLATE_ERROR = "Erreur de modèle"
 
 
 def iter_widgets(profile: dict):
-    """Tous les widgets d'un profil, y compris ceux des groupes."""
-    for page in profile.get("pages", []):
+    """Tous les widgets d'un profil : pages et popups, groupes compris."""
+    for page in [*profile.get("pages", []), *profile.get("popups", [])]:
         for col in page.get("cols", []):
             for widget in col:
                 yield widget
@@ -55,6 +61,16 @@ def widget_entities(widget: dict) -> set[str]:
     found.update(m.get("entity") for m in widget.get("members", []))
     found.update((widget.get(f"{g}_action") or {}).get("entity") for g in GESTURES)
     return {e for e in found if e}
+
+
+def iter_templates(profile: dict):
+    """Les champs de texte écrits sous forme de modèle : (widget, champ, source)."""
+    for widget in iter_widgets(profile):
+        if widget.get("type") in TEMPLATE_TYPES:
+            for field in TEMPLATE_FIELDS:
+                source = widget.get(field, "")
+                if "{{" in source or "{%" in source:
+                    yield widget, field, source
 
 
 def widget_images(profile: dict) -> set[str]:
@@ -179,20 +195,34 @@ class Hub:
 
     def entities_of(self, device_id: str) -> set[str]:
         found: set[str] = set()
-        for widget in iter_widgets(self.profile_of(device_id)):
+        profile = self.profile_of(device_id)
+        for widget in iter_widgets(profile):
             found |= widget_entities(widget)
+        # les entités qui ouvrent un popup
+        found.update(e for p in profile.get("popups", []) if (e := (p.get("trigger") or {}).get("entity")))
         # les membres des groupes de lumières, pour la liste dépliable
         for entity_id in [e for e in found if e.startswith("light.")]:
             if state := self.hass.states.get(entity_id):
                 found.update(state.attributes.get("entity_id", []))
         return found
 
+    @callback
+    def render(self, source: str) -> str:
+        try:
+            return str(Template(source, self.hass).async_render(parse_result=False)).strip()
+        except TemplateError:
+            return TEMPLATE_ERROR
+
     def config_message(self, device_id: str) -> dict:
         device = self.devices[device_id]
+        # la tablette reçoit le texte calculé, jamais le modèle
+        profile = copy.deepcopy(self.profile_of(device_id))
+        for widget, field, source in list(iter_templates(profile)):
+            widget[field] = self.render(source)
         return {
             "type": "config",
             "device": {"name": device["name"], "idle": device.get("idle", 0)},
-            "profile": self.profile_of(device_id),
+            "profile": profile,
             "states": {e: self.entity_state(e) for e in self.entities_of(device_id)},
         }
 

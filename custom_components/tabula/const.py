@@ -58,6 +58,16 @@ ENTITY_LISTS = ("entities", "rooms")
 
 GESTURES = ("tap", "hold", "double_tap")
 
+# champs qui peuvent être un modèle Jinja, et widgets qui l'acceptent
+TEMPLATE_TYPES = ("toggle", "pill", "notif", "title")
+TEMPLATE_FIELDS = ("name", "secondary", "text")
+
+# couleurs par élément : sur un widget ou dans le thème du profil
+ELEMENT_COLORS = (
+    "slider_color", "track_color", "button_color", "button_text_color",
+    "active_color", "icon_color", "icon_bg",
+)
+
 REMOTE_COMMANDS = (
     "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT", "DPAD_RIGHT", "DPAD_CENTER",
     "BACK", "HOME", "MENU", "SETTINGS", "MEDIA_PLAY_PAUSE",

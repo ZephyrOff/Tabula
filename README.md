@@ -32,9 +32,49 @@ Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et env
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.5.0
+## Version 0.6.0
 
-Demande l'application Tabula 0.5.0.
+Demande l'application Tabula 0.6.0 : mettre à jour l'intégration et l'application ensemble.
+
+### Nouveau
+
+- **Réglages d'un widget en onglets** : Configuration, Actions, Style, Visibilité.
+- **Couleurs par élément** : curseur (remplissage et fond), boutons (fond, texte, bouton actif), icône et son fond. Pour un widget, ou pour tout le dashboard.
+- **Popups** : des pages flottantes (bas, centre, droite ou plein écran, 1 à 3 colonnes), avec leurs propres widgets. Ouverture par une action de widget, le dock, une entité qui change d'état, ou la liste « Popup » de la tablette dans Home Assistant.
+- **Bouton libre** : le widget Bouton peut se passer d'entité, avec un texte principal et un texte secondaire.
+- **Modèles Jinja** dans les textes du bouton, de la pastille, de la notification et du titre. Home Assistant les calcule ; la tablette ne reçoit que le résultat.
+- **Fond « dégradé deux côtés »** : couleur de base, puis couleur, étendue, opacité et hauteur de chaque côté.
+- **Notifications** : l'action `tabula.notification` pour les scripts et automatisations.
+
+### Exemples
+
+Une notification, qui reste jusqu'à ce qu'on la touche (`duration: 0`) :
+
+```yaml
+action: tabula.notification
+data:
+  primary: Quelqu'un sonne
+  secondary: Porte d'entrée
+  icon: mdi:doorbell
+  color: [255, 136, 0]
+  duration: 0
+```
+
+Sans `device_id`, toutes les tablettes la reçoivent.
+
+Texte secondaire d'un bouton, calculé par modèle :
+
+```jinja
+{% set members = state_attr('cover.volet_maison', 'entity_id') or [] %}
+{% set ns = namespace(open=0) %}
+{% for m in members %}
+  {% set pos = state_attr(m, 'current_position') %}
+  {% if pos is not none and pos >= 13 %}{% set ns.open = ns.open + 1 %}{% endif %}
+{% endfor %}
+{{ ns.open }}/{{ members | count }} ouverts
+```
+
+## Ce que contient Tabula
 
 - **26 widgets** : titre, groupe, horloge, bannière, pastille, notification, pièce, raccourci ; lumière, bande à dégradé, toutes les lumières ; bouton, prise, volet, chauffage, ventilateur ; aspirateur, média, télécommande, application, source ; scène, toutes les scènes ; capteur, batteries, caméra.
 - **Actions** : appui, double appui et appui long sur les widgets : basculer, plus d'infos, aller à une page, appeler un service, ne rien faire.
@@ -52,6 +92,9 @@ Demande l'application Tabula 0.5.0.
 - **Visibilité** : un widget peut ne s'afficher que selon l'état d'une entité.
 
 ### Limites
+
+- Notifications et popups : envoyés seulement aux tablettes connectées à ce moment-là, sans file d'attente.
+- Ouverture d'un popup par une entité : sur un changement d'état (par exemple `off` vers `on`).
 
 - Caméra : image rafraîchie toutes les quelques secondes, pas de vidéo.
 - Bandes à dégradé : commande par MQTT (Zigbee2MQTT), sans relecture des couleurs ; non essayée avec un vrai broker.

@@ -10,7 +10,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
-from . import panel_api
+from . import panel_api, services
 from .const import DOMAIN, STATIC_URL
 from .device_ws import TabulaDeviceView
 from .hub import Hub
@@ -44,11 +44,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=DOMAIN,
         webcomponent_name="tabula-panel",
-        module_url=f"{STATIC_URL}/tabula-panel.js?v=0.5.0",
+        module_url=f"{STATIC_URL}/tabula-panel.js?v=0.6.0",
         sidebar_title="Tabula",
         sidebar_icon="mdi:tablet-dashboard",
         require_admin=True,
     )
+    services.async_register(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -57,6 +58,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
     frontend.async_remove_panel(hass, DOMAIN)
+    hass.services.async_remove(DOMAIN, services.SERVICE)
     hub: Hub = hass.data.pop(DOMAIN)
     for session in list(hub.sessions.values()):
         await session.async_close()

@@ -1,6 +1,6 @@
 // Panneau Tabula : tablettes, profils et dashboards.
-import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.5.0";
-import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, GESTURES, SPANS, TYPES, defaultAction } from "./schema.js?v=0.5.0";
+import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.6.0";
+import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, ELEMENTS, GESTURES, HALO, SPANS, STYLE_KEYS, TEMPLATE_TYPES, TYPES, defaultAction, haloFrom } from "./schema.js?v=0.6.0";
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -27,7 +27,9 @@ const FRENCH = { lumiere: "lightbulb ceiling-light lamp", lampe: "lamp lightbulb
   serveur: "server", reseau: "router-wireless lan", telephone: "cellphone phone", etage: "stairs floor-plan", escalier: "stairs", cafe: "coffee", canape: "sofa", lit: "bed" };
 
 const newPage = (name, iconName) => ({ id: uid("pg"), name, icon: iconName, nav: true, maxWidth: 600, align: "center", cols: [[], []] });
-const widgetsOf = (profile) => profile.pages.flatMap((g) => g.cols.flat()).flatMap((w) => [w, ...(w.items || [])]);
+const newPopup = (name) => ({ id: uid("pop"), name, icon: "dock-window", position: "bottom", timeout: 30, dim: true, wake: true, cols: [[]] });
+const widgetsOf = (profile) => [...profile.pages, ...(profile.popups || [])].flatMap((g) => g.cols.flat()).flatMap((w) => [w, ...(w.items || [])]);
+const isTemplate = (value) => /\{\{|\{%/.test(value || "");
 const freshIds = (w) => { w.id = uid("w"); (w.items || []).forEach(freshIds); return w; };
 
 class TabulaPanel extends HTMLElement {
@@ -49,6 +51,7 @@ class TabulaPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.dropTemplates();
     clearInterval(this._timer);
     this._observer?.disconnect();
   }
@@ -57,6 +60,9 @@ class TabulaPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.tab = "devices";
     this.side = "page";
+    this.itab = "config";
+    this.popupId = null;
+    this.templates = {};
     this.sel = null;
     this.history = [];
     this.images = {};
@@ -111,8 +117,14 @@ class TabulaPanel extends HTMLElement {
     this.render();
   }
 
+  /** Le popup en cours d'édition, sinon rien. */
+  get popup() {
+    return (this.profile.popups || []).find((p) => p.id === this.popupId);
+  }
+
+  /** Ce qu'on édite : une page ou un popup, tous deux faits de colonnes. */
   get page() {
-    return this.profile.pages[this.pageIndex];
+    return this.popup || this.profile.pages[this.pageIndex];
   }
 
   find(id) {
@@ -149,6 +161,7 @@ class TabulaPanel extends HTMLElement {
     this.profile = JSON.parse(this.history.pop());
     this._tag = null;
     this.pageIndex = Math.min(this.pageIndex, this.profile.pages.length - 1);
+    if (!this.popup) this.popupId = null;
     if (this.sel && !this.find(this.sel)) this.sel = null;
     this.render();
   }
@@ -159,6 +172,7 @@ class TabulaPanel extends HTMLElement {
     this.history = [];
     this._tag = null;
     this.pageIndex = 0;
+    this.popupId = null;
     this.sel = null;
   }
 
@@ -197,6 +211,27 @@ class TabulaPanel extends HTMLElement {
         }, () => {});
     }
     return this.curves[key].values;
+  }
+
+  /** Texte d'un champ à modèle : Home Assistant le calcule et prévient des changements. */
+  renderText(source) {
+    if (!isTemplate(source)) return source;
+    let known = this.templates[source];
+    if (!known) {
+      known = this.templates[source] = { value: "" };
+      known.unsubscribe = this._hass.connection
+        ?.subscribeMessage((message) => {
+          known.value = message.error ? "Erreur de modèle" : String(message.result).trim();
+          this.renderPreview();
+        }, { type: "render_template", template: source, report_errors: true })
+        .catch(() => { known.value = "Erreur de modèle"; this.renderPreview(); });
+    }
+    return known.value;
+  }
+
+  dropTemplates() {
+    for (const { unsubscribe } of Object.values(this.templates || {})) unsubscribe?.then((stop) => stop?.(), () => {});
+    this.templates = {};
   }
 
   upload(file, done) {
@@ -321,19 +356,22 @@ class TabulaPanel extends HTMLElement {
         <button data-act="cancel" ${this.dirty ? "" : "disabled"}>Tout annuler</button>
         <button class="primary" data-act="save" ${this.dirty ? "" : "disabled"}>Enregistrer et envoyer</button>
       </section>
-      <div class="pages">${p.pages.map((x, i) => `<button data-page="${i}" class="${i === this.pageIndex ? "on" : ""}">${icon(x.icon || "file")} ${esc(x.name)}</button>`).join("")}
-        <button data-act="add-page">+ Page</button></div>
+      <div class="pages">${p.pages.map((x, i) => `<button data-page="${i}" class="${!this.popupId && i === this.pageIndex ? "on" : ""}">${icon(x.icon || "file")} ${esc(x.name)}</button>`).join("")}
+        <button data-act="add-page">+ Page</button>
+        <span class="sep">Popups</span>
+        ${(p.popups || []).map((x) => `<button data-popup="${esc(x.id)}" class="${x.id === this.popupId ? "on" : ""}">${icon(x.icon || "dock-window")} ${esc(x.name)}</button>`).join("")}
+        <button data-act="add-popup">+ Popup</button></div>
       <div class="editor">
         <aside class="card palette" data-scroll="palette">${CATEGORIES.map((c) => `<h3>${c}</h3><div>${Object.entries(TYPES).filter(([, t]) => t.cat === c).map(([k, t]) => `<button data-add="${k}">${icon(t.i)}<span>${t.n}</span></button>`).join("")}</div>`).join("")}</aside>
         <div class="center">
           <div class="bar tools">
-            <span class="set">Colonnes ${[1, 2, 3, 4, 5, 6].map((n) => `<button data-cols="${n}" class="${g.cols.length === n ? "on" : ""}">${n}</button>`).join("")}</span>
-            <label class="inline">Largeur max <input type="range" data-live="page.maxWidth" min="280" max="1000" step="20" value="${g.maxWidth || 1000}"><output>${g.maxWidth ? `${g.maxWidth} px` : "sans limite"}</output></label>
+            <span class="set">Colonnes ${(this.popup ? [1, 2, 3] : [1, 2, 3, 4, 5, 6]).map((n) => `<button data-cols="${n}" class="${g.cols.length === n ? "on" : ""}">${n}</button>`).join("")}</span>
+            ${this.popup ? "" : `<label class="inline">Largeur max <input type="range" data-live="page.maxWidth" min="280" max="1000" step="20" value="${g.maxWidth || 1000}"><output>${g.maxWidth ? `${g.maxWidth} px` : "sans limite"}</output></label>
             <span class="set">${[["start", "format-horizontal-align-left", "À gauche"], ["center", "format-horizontal-align-center", "Centré"], ["spread", "arrow-expand-horizontal", "Réparti"]].map(([v, i, l]) => `<button data-align="${v}" title="${l}" class="${(g.align || "center") === v ? "on" : ""}">${icon(i)}</button>`).join("")}</span>
             ${g.cols.length > 1 ? `<span class="set">Largeurs ${g.cols.map((_, i) => `<select data-width="${i}" aria-label="Largeur de la colonne ${i + 1}">${WIDTHS.map(([v, l]) => option(v, l, g.widths?.[i] || 1)).join("")}</select>`).join("")}</span>` : ""}
-            ${p.pages.length > 1 ? '<button data-act="cols-all">Appliquer à toutes les pages</button>' : ""}
+            ${p.pages.length > 1 ? '<button data-act="cols-all">Appliquer à toutes les pages</button>' : ""}`}
           </div>
-          ${p.style?.orientation === "portrait" && g.cols.length > 2 ? '<p class="muted">En vertical, plus de 2 colonnes deviennent étroites sur une tablette.</p>' : ""}
+          ${p.style?.orientation === "portrait" && !this.popup && g.cols.length > 2 ? '<p class="muted">En vertical, plus de 2 colonnes deviennent étroites sur une tablette.</p>' : ""}
           <div id="stage"><div id="device"></div></div>
           <p class="muted">Glisse un widget depuis la liste ou sur l'écran, y compris dans une carte groupe. Les états affichés sont ceux de ta maison ; toucher l'aperçu ne commande rien. Un widget pâle est masqué en ce moment par sa condition.</p>
         </div>
@@ -342,8 +380,9 @@ class TabulaPanel extends HTMLElement {
   }
 
   sidePanel() {
-    const tabs = `<div class="set">${[["page", "Page"], ["style", "Profil et style"]].map(([k, l]) => `<button data-side="${k}" class="${this.side === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+    const tabs = `<div class="set">${[["page", this.popup ? "Popup" : "Page"], ["style", "Profil et style"]].map(([k, l]) => `<button data-side="${k}" class="${this.side === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
     const p = this.profile, g = this.page, style = p.style || {};
+    if (this.side === "page" && this.popup) return tabs + this.popupFields(this.popup);
     if (this.side === "page") {
       return `${tabs}
         ${input("Nom", "page.name", g.name)}
@@ -353,7 +392,8 @@ class TabulaPanel extends HTMLElement {
     }
     return `${tabs}
       ${input("Nom du profil", "profile.name", p.name)}
-      ${select("Fond", "style.bg", style.bg || "aubergine", [...Object.entries(BACKGROUNDS).map(([k, b]) => [k, b[0]]), ["custom", "Mes couleurs"], ["image", "Mon image"]])}
+      ${select("Fond", "style.bg", style.bg || "aubergine", [...Object.entries(BACKGROUNDS).map(([k, b]) => [k, b[0]]), ["halo", "Dégradé deux côtés"], ["custom", "Dégradé haut → bas"], ["image", "Mon image"]])}
+      ${style.bg === "halo" ? this.haloFields(style) : ""}
       ${style.bg === "image" ? this.imageField("style", "Image de fond", style.image) : ""}
       ${style.bg === "custom" ? this.colorField("style", "bg_color", "Couleur du fond (haut)", style.bg_color) + this.colorField("style", "bg_color2", "Couleur du fond (bas)", style.bg_color2) : ""}
       ${select("Dock (barre des pages)", "style.nav", style.nav || "bottom", [["bottom", "En bas"], ["top", "En haut"], ["left", "À gauche"], ["none", "Masqué (bouton accueil)"]])}
@@ -364,7 +404,37 @@ class TabulaPanel extends HTMLElement {
       ${this.colorField("style", "border_color", "Bordure des cartes", style.border_color)}
       ${range("Opacité des cartes", "style.card", style.card ?? 45, 0, 100)}
       ${range("Arrondi", "style.radius", style.radius ?? 20, 0, 40)}
-      ${range("Taille du contenu", "style.size", style.size || 100, 80, 140, 5)}`;
+      ${range("Taille du contenu", "style.size", style.size || 100, 80, 140, 5)}
+      <h3>Couleurs des éléments</h3>
+      ${ELEMENTS.map(([key, label]) => this.colorField("style", key, label, style[key])).join("")}`;
+  }
+
+  haloFields(style) {
+    const v = { ...HALO, ...style };
+    return this.colorField("style", "halo_base", "Couleur de base", v.halo_base)
+      + [["left", "Côté gauche"], ["right", "Côté droit"]].map(([side, label]) => `<div class="sub">
+        ${this.colorField("style", `halo_${side}`, `${label} : couleur`, v[`halo_${side}`])}
+        ${range("Puissance (étendue)", `style.halo_${side}_size`, v[`halo_${side}_size`], 20, 150, 5)}
+        ${range("Opacité", `style.halo_${side}_power`, v[`halo_${side}_power`], 0, 100, 5)}
+        ${range("Hauteur (haut → bas)", `style.halo_${side}_y`, v[`halo_${side}_y`], 0, 100, 5)}</div>`).join("")
+      + `<label><span>Repartir d'un fond existant</span><select data-halofrom><option value="">Choisir…</option>${Object.entries(BACKGROUNDS).map(([k, b]) => option(k, b[0], "")).join("")}</select></label>`;
+  }
+
+  popupFields(popup) {
+    const trigger = popup.trigger || {};
+    const yesNo = [[1, "Oui"], [0, "Non"]];
+    return `${input("Nom", "popup.name", popup.name)}
+      ${this.iconPicker("page", popup.icon)}
+      ${select("Position", "popup.position", popup.position || "bottom", [["bottom", "En bas"], ["center", "Au centre"], ["right", "À droite"], ["full", "Plein écran"]])}
+      ${select("Fermeture automatique", "popup.timeout", popup.timeout ?? 30, [[0, "Jamais"], [15, "Après 15 s"], [30, "Après 30 s"], [60, "Après 1 min"], [300, "Après 5 min"]])}
+      ${select("Assombrir la page derrière", "popup.dim", popup.dim === false ? 0 : 1, yesNo)}
+      <h3>Ouverture</h3>
+      ${select("Icône dans le dock", "popup.dock", popup.dock ? 1 : 0, yesNo)}
+      ${this.entityInput("Quand cette entité change (facultatif)", "popup.trigger.entity", trigger.entity, [])}
+      ${trigger.entity ? input("…et passe à l'état", "popup.trigger.state", trigger.state || "on") + '<p class="muted">Se referme quand l\'entité quitte cet état.</p>' : ""}
+      ${select("Allumer l'écran s'il est éteint", "popup.wake", popup.wake === false ? 0 : 1, yesNo)}
+      <p class="muted">Autres déclencheurs : l'action « Ouvrir un popup » d'un widget (onglet Actions), et la liste « Popup » de chaque tablette dans Home Assistant, pour les automatisations.</p>
+      <button data-act="del-popup">${this.armed === "popup" ? "Confirmer ?" : "Supprimer le popup"}</button>`;
   }
 
   iconPicker(target, current) {
@@ -381,7 +451,7 @@ class TabulaPanel extends HTMLElement {
   }
 
   async openIcons(target) {
-    const { MDI_NAMES } = await import("./mdi-names.js?v=0.5.0");
+    const { MDI_NAMES } = await import("./mdi-names.js?v=0.6.0");
     this.closeIcons();
     const box = document.createElement("div");
     box.className = "picker";
@@ -481,6 +551,7 @@ class TabulaPanel extends HTMLElement {
       case "number": return select(label, `w.${key}`, w[key] ?? 24, extra);
       case "int": return input(label, `w.${key}`, w[key] ?? "", `type="number" min="${extra[0]}" max="${extra[1]}"`);
       case "text": return input(label, `w.${key}`, w[key] || "");
+      case "template": return this.templateField(label, key, w[key]);
       case "entity": return this.entityInput(label, `w.${key}`, w[key], extra);
       case "entities": return this.entityMany(label, key, w[key] || [], extra);
       case "color": return this.colorField("w", key, label, w[key]);
@@ -497,6 +568,13 @@ class TabulaPanel extends HTMLElement {
     }
   }
 
+  /** Texte libre, ou modèle Jinja comme dans les cartes de Home Assistant. */
+  templateField(label, key, current) {
+    const rows = Math.min(8, Math.max(1, (current || "").split("\n").length));
+    const shown = isTemplate(current) ? `<small class="muted">Résultat : ${esc(this.renderText(current) || "…")}</small>` : "";
+    return `<label><span>${esc(label)}</span><textarea data-k="w.${key}" rows="${rows}" spellcheck="false" placeholder="Texte, ou modèle {{ … }}">${esc(current || "")}</textarea>${shown}</label>`;
+  }
+
   actionFields(w, [gesture, label]) {
     const config = w[`${gesture}_action`];
     const key = `w.${gesture}_action`;
@@ -505,6 +583,11 @@ class TabulaPanel extends HTMLElement {
     let detail = "";
     if (config.action === "navigate")
       detail = select("Page", `${key}.page`, config.page || "", this.profile.pages.map((x) => [x.id, x.name]));
+    if (config.action === "popup") {
+      const popups = this.profile.popups || [];
+      detail = popups.length ? select("Popup", `${key}.popup`, config.popup || "", popups.map((x) => [x.id, x.name]))
+        : '<p class="muted">Crée d\'abord un popup avec « + Popup » au-dessus de l\'écran.</p>';
+    }
     if (config.action === "toggle" || config.action === "more-info")
       detail = this.entityInput(config.action === "toggle" ? "Entité (vide : celle du widget)" : "Entité montrée (vide : celle du widget)", `${key}.entity`, config.entity, []);
     if (config.action === "perform-action") {
@@ -519,33 +602,49 @@ class TabulaPanel extends HTMLElement {
 
   inspector({ w, group }) {
     const type = TYPES[w.type];
-    let html = `<h2>${icon(type.i)} ${type.n}</h2>${group ? '<p class="muted">Dans une carte groupe.</p>' : ""}`;
-    if (type.d) html += this.entityInput("Entité", "w.entity", w.entity, type.d);
-    html += (type.f || []).map((f) => this.widgetField(w, f)).join("");
-    if (!type.noName) html += input(type.name || "Nom affiché", "w.name", w.name || "");
-    html += select("Largeur", "w.span", w.span ?? 12, type.spans || SPANS);
-    if (!type.noIcon) html += this.iconPicker("w", w.icon);
-    if (w.type !== "group") {
-      const custom = GESTURES.filter(([g]) => w[`${g}_action`]).length;
-      html += `<details data-key="actions"><summary>Actions${custom ? ` (${custom})` : ""}</summary>${GESTURES.map((g) => this.actionFields(w, g)).join("")}</details>`;
-      html += select("Droit sur la tablette", "w.perm", w.perm || "cmd", [["read", "Lecture seule"], ["cmd", "Commande"], ["pin", "Commande avec code PIN"]]);
-    }
-    const style = this.profile.style || {};
+    const filled = (key) => w[key] !== undefined && w[key] !== "";
+    const tabs = [["config", "Configuration"], ...(w.type === "group" ? [] : [["actions", "Actions"]]), ["style", "Style"], ["visible", "Visibilité"]];
+    const tab = tabs.some(([k]) => k === this.itab) ? this.itab : "config";
+    const fields = type.f || [];
+    const styled = fields.filter(([key]) => STYLE_KEYS.includes(key));
     const look = APPEARANCE.filter(([key]) => !(w.type === "banner" && key === "text_color"));
-    const themed = look.filter(([key]) => w[key] !== undefined && w[key] !== "");
-    const fallback = { card_opacity: style.card ?? 45, radius: style.radius ?? 20 };
-    html += `<details data-key="look"><summary>Apparence${themed.length ? " (personnalisée)" : " (thème du dashboard)"}</summary>
-      ${look.map(([key, label, kind, extra]) => this.widgetField(w, [key, label, kind, extra && [extra[0], extra[1], fallback[key] ?? extra[2]]])).join("")}
-      ${themed.length ? '<button data-act="theme-reset">Reprendre le thème du dashboard</button>' : ""}</details>`;
-    const rule = w.visible || {};
-    html += `<details data-key="visible"><summary>Visibilité${rule.entity ? " (conditionnelle)" : ""}</summary>
-      ${this.entityInput("Afficher seulement si…", "w.visible.entity", rule.entity, [])}
-      ${rule.entity ? select("Condition", "w.visible.invert", rule.invert ? 1 : 0, [[0, "est égal à"], [1, "est différent de"]]) + input("État", "w.visible.state", rule.state || "on") : ""}</details>`;
-    html += `<div class="moves">
+    const elements = ELEMENTS.filter(([, , types]) => types.includes(w.type));
+    // un point signale un onglet personnalisé
+    const marked = {
+      actions: GESTURES.some(([g]) => w[`${g}_action`]),
+      style: [...look, ...elements].some(([key]) => filled(key)),
+      visible: Boolean(w.visible?.entity),
+    };
+    let body = "";
+    if (tab === "config") {
+      if (type.d) body += this.entityInput(w.type === "toggle" ? "Entité (facultative)" : "Entité", "w.entity", w.entity, type.d);
+      if (!type.noName) body += TEMPLATE_TYPES.includes(w.type) ? this.templateField(type.name || "Nom affiché", "name", w.name) : input(type.name || "Nom affiché", "w.name", w.name || "");
+      body += fields.filter(([key]) => !STYLE_KEYS.includes(key)).map((f) => this.widgetField(w, f)).join("");
+      body += select("Largeur", "w.span", w.span ?? 12, type.spans || SPANS);
+      if (!type.noIcon) body += this.iconPicker("w", w.icon);
+    } else if (tab === "actions") {
+      body = GESTURES.map((g) => this.actionFields(w, g)).join("")
+        + select("Droit sur la tablette", "w.perm", w.perm || "cmd", [["read", "Lecture seule"], ["cmd", "Commande"], ["pin", "Commande avec code PIN"]]);
+    } else if (tab === "style") {
+      const style = this.profile.style || {};
+      const fallback = { card_opacity: style.card ?? 45, radius: style.radius ?? 20 };
+      body = styled.map((f) => this.widgetField(w, f)).join("")
+        + "<h3>Carte</h3>"
+        + look.map(([key, label, kind, extra]) => this.widgetField(w, [key, label, kind, extra && [extra[0], extra[1], fallback[key] ?? extra[2]]])).join("")
+        + (elements.length ? "<h3>Éléments</h3>" + elements.map(([key, label]) => this.colorField("w", key, label, w[key])).join("") : "")
+        + (marked.style ? '<button data-act="theme-reset">Reprendre le thème du dashboard</button>' : '<p class="muted">Sans réglage ici, le widget suit le thème du dashboard.</p>');
+    } else {
+      const rule = w.visible || {};
+      body = this.entityInput("Afficher seulement si…", "w.visible.entity", rule.entity, [])
+        + (rule.entity ? select("Condition", "w.visible.invert", rule.invert ? 1 : 0, [[0, "est égal à"], [1, "est différent de"]]) + input("État", "w.visible.state", rule.state || "on") : "");
+    }
+    return `<h2>${icon(type.i)} ${type.n}</h2>${group ? '<p class="muted">Dans une carte groupe.</p>' : ""}
+      <div class="itabs">${tabs.map(([k, l]) => `<button data-itab="${k}" class="${k === tab ? "on" : ""}">${l}${marked[k] ? "<i></i>" : ""}</button>`).join("")}</div>
+      ${body}
+      <div class="moves">
       <button data-act="up" title="Monter">${icon("arrow-up")}</button><button data-act="down" title="Descendre">${icon("arrow-down")}</button>
       ${group ? "" : `<button data-act="left" title="Colonne de gauche">${icon("arrow-left")}</button><button data-act="right" title="Colonne de droite">${icon("arrow-right")}</button>`}
       <button data-act="dup">Dupliquer</button><button data-act="del">Retirer</button><button data-act="close">Fermer</button></div>`;
-    return html;
   }
 
   /* ---------- aperçu ---------- */
@@ -553,8 +652,8 @@ class TabulaPanel extends HTMLElement {
     const host = this.shadowRoot.getElementById("device");
     if (!host) return;
     const tops = [...host.querySelectorAll(".col")].map((c) => c.scrollTop);
-    const assets = { image: (id) => this.image(id), history: (entity, hours) => this.curve(entity, hours) };
-    host.innerHTML = screenHTML(this.profile, this.pageIndex, this._hass, this.sel, this.devices()[this.device], assets);
+    const assets = { image: (id) => this.image(id), history: (entity, hours) => this.curve(entity, hours), text: (source) => this.renderText(source) };
+    host.innerHTML = screenHTML(this.profile, this.pageIndex, this._hass, this.sel, this.devices()[this.device], assets, this.popup);
     host.querySelectorAll(".col").forEach((c, i) => (c.scrollTop = tops[i] || 0));
     this._seen = this.entityStates();
     this.fit();
@@ -572,7 +671,7 @@ class TabulaPanel extends HTMLElement {
   }
 
   entityStates() {
-    const ids = this.page.cols.flat().flatMap((w) => [w, ...(w.items || [])]).flatMap((w) => [
+    const ids = [...this.profile.pages[this.pageIndex].cols, ...(this.popup?.cols || [])].flat().flatMap((w) => [w, ...(w.items || [])]).flatMap((w) => [
       w.entity, w.temp_entity, w.light_entity, w.power_entity, w.weather_entity, w.badge_entity, w.angle_entity, w.map_entity, w.floor_entity,
       w.visible?.entity, ...(w.entities || []), ...(w.rooms || []),
     ]);
@@ -592,7 +691,7 @@ class TabulaPanel extends HTMLElement {
     this.drag = null;
     if (this.tab !== "dash" || event.button > 0) return;
     const path = event.composedPath().filter((n) => n.dataset);
-    if (path.some((n) => n.dataset.goto !== undefined)) return;
+    if (path.some((n) => n.dataset.goto !== undefined || n.dataset.gopopup !== undefined)) return;
     const tab = path.find((n) => n.dataset.page !== undefined);
     if (tab) { this.drag = { page: Number(tab.dataset.page), x: event.clientX, y: event.clientY }; return; }
     const add = path.find((n) => n.dataset.add)?.dataset.add;
@@ -700,7 +799,9 @@ class TabulaPanel extends HTMLElement {
     if (this._swallow) { this._swallow = false; return; }
     const path = event.composedPath().filter((n) => n.dataset);
     const goto = path.find((n) => n.dataset.goto !== undefined);
-    if (goto) { this.pageIndex = Number(goto.dataset.goto); this.sel = null; return this.render(); }
+    if (goto) { this.pageIndex = Number(goto.dataset.goto); this.popupId = null; this.sel = null; return this.render(); }
+    const open = path.find((n) => n.dataset.gopopup !== undefined);
+    if (open) { this.popupId = open.dataset.gopopup; this.sel = null; return this.render(); }
     if (this.picker && path.some((n) => n === this.picker.box)) {
       const button = path.find((n) => n instanceof HTMLButtonElement);
       if (button?.dataset.pick) {
@@ -720,9 +821,11 @@ class TabulaPanel extends HTMLElement {
       return;
     }
     if (el.disabled) return;
-    const { tab, page, act, add, cols, align, side, color, drop, noimage } = el.dataset;
+    const { tab, page, act, add, cols, align, side, color, drop, noimage, popup, itab } = el.dataset;
     if (tab) { this.tab = tab; this.armed = null; return this.load(); }
-    if (page) { this.pageIndex = Number(page); this.sel = null; return this.render(); }
+    if (page) { this.pageIndex = Number(page); this.popupId = null; this.sel = null; return this.render(); }
+    if (popup) { this.popupId = popup; this.sel = null; this.side = "page"; return this.render(); }
+    if (itab) { this.itab = itab; return this.render(); }
     if (side) { this.side = side; return this.render(); }
     if (add) {
       // clic sans glisser : après le widget choisi, sinon dans la colonne la moins remplie
@@ -779,7 +882,7 @@ class TabulaPanel extends HTMLElement {
     }
     if (!act) return;
     const device = el.closest("[data-device]")?.dataset.device;
-    const confirmKey = { revoke: device, "del-profile": "profile", "del-page": "page" }[act];
+    const confirmKey = { revoke: device, "del-profile": "profile", "del-page": "page", "del-popup": "popup" }[act];
     if (confirmKey && this.armed !== confirmKey) { this.armed = confirmKey; return this.render(); }
     this.armed = null;
     const found = this.sel && this.find(this.sel);
@@ -834,7 +937,7 @@ class TabulaPanel extends HTMLElement {
       case "dup-profile": {
         if (unsaved()) return;
         const copy = { ...clone(this.profile), id: uid("p"), name: `${this.profile.name} (copie)` };
-        copy.pages.forEach((g) => g.cols.flat().forEach(freshIds));
+        [...copy.pages, ...(copy.popups || [])].forEach((g) => g.cols.flat().forEach(freshIds));
         this.side = "style";
         return this.saveProfile(copy);
       }
@@ -844,7 +947,20 @@ class TabulaPanel extends HTMLElement {
       case "add-page":
         this.snap();
         this.profile.pages.push(newPage("Nouvelle page", "star"));
-        this.pageIndex = this.profile.pages.length - 1; this.sel = null; this.side = "page"; return this.changed();
+        this.pageIndex = this.profile.pages.length - 1; this.popupId = null; this.sel = null; this.side = "page"; return this.changed();
+      case "add-popup": {
+        this.snap();
+        const popups = (this.profile.popups ||= []);
+        popups.push(newPopup(`Popup ${popups.length + 1}`));
+        this.popupId = popups.at(-1).id; this.sel = null; this.side = "page"; return this.changed();
+      }
+      case "del-popup": {
+        this.snap();
+        const gone = this.popupId;
+        this.profile.popups = this.profile.popups.filter((p) => p.id !== gone);
+        widgetsOf(this.profile).forEach((w) => GESTURES.forEach(([g]) => { if (w[`${g}_action`]?.popup === gone) delete w[`${g}_action`]; }));
+        this.popupId = null; this.sel = null; return this.changed();
+      }
       case "del-page": {
         this.snap();
         const [gone] = this.profile.pages.splice(this.pageIndex, 1);
@@ -863,7 +979,7 @@ class TabulaPanel extends HTMLElement {
         return this.changed();
       case "theme-reset":
         this.snap();
-        APPEARANCE.forEach(([key]) => { if (!(found.w.type === "banner" && key === "text_color")) delete found.w[key]; });
+        [...APPEARANCE, ...ELEMENTS].forEach(([key]) => { if (!(found.w.type === "banner" && key === "text_color")) delete found.w[key]; });
         return this.changed();
       case "up": return swap(-1);
       case "down": return swap(1);
@@ -894,7 +1010,10 @@ class TabulaPanel extends HTMLElement {
       } else if (key.endsWith("_action")) {
         if (sub === "action") {
           if (!value) delete w[key];
-          else w[key] = { action: value, ...(value === "navigate" ? { page: this.profile.pages[0].id } : {}) };
+          else {
+            const first = this.profile.popups?.[0];
+            w[key] = { action: value, ...(value === "navigate" ? { page: this.profile.pages[0].id } : {}), ...(value === "popup" && first ? { popup: first.id } : {}) };
+          }
         } else if (sub === "data") {
           if (!value) delete w[key].data;
           else {
@@ -905,7 +1024,8 @@ class TabulaPanel extends HTMLElement {
         } else if (value) w[key][sub] = value;
         else delete w[key][sub];
       } else {
-        const def = [...(TYPES[w.type].f || []), ...APPEARANCE].find((f) => f[0] === key);
+        const elements = ELEMENTS.map(([k, l]) => [k, l, "color"]);
+        const def = [...(TYPES[w.type].f || []), ...APPEARANCE, ...elements].find((f) => f[0] === key);
         const kind = def?.[2];
         if (kind === "bool") w[key] = value === "1";
         else if (kind === "number" || kind === "int" || kind === "range" || key === "span") {
@@ -917,8 +1037,22 @@ class TabulaPanel extends HTMLElement {
       }
       return;
     }
+    const [key, sub] = rest;
+    if (scope === "popup") {
+      const popup = this.page;
+      if (key === "trigger") {
+        const trigger = (popup.trigger ||= {});
+        if (value) trigger[sub] = value;
+        else delete trigger[sub];
+        if (!trigger.entity) delete popup.trigger;
+      } else if (["dim", "wake", "dock"].includes(key)) popup[key] = value === "1";
+      else if (key === "timeout") popup.timeout = Number(value);
+      else popup[key] = value;
+      return;
+    }
+    if (scope === "style" && key === "bg" && value === "halo" && !this.profile.style?.halo_base)
+      Object.assign((this.profile.style ||= {}), haloFrom(this.profile.style?.bg || "aubergine"));
     const target = { profile: this.profile, style: (this.profile.style ||= {}), page: this.page }[scope];
-    const [key] = rest;
     target[key] = key === "nav" && scope === "page" ? value === "1" : key === "icon" ? value.replace(/^mdi:/, "") : value;
   }
 
@@ -931,6 +1065,13 @@ class TabulaPanel extends HTMLElement {
       await this.attempt(this.call("device_update", { device_id, [dev]: value }));
       el.blur();
       return this.load();
+    }
+    if (el.dataset.halofrom !== undefined) {
+      if (!value) return;
+      this.snap();
+      Object.assign((this.profile.style ||= {}), haloFrom(value));
+      el.blur();
+      return this.changed();
     }
     if (el.dataset.orientation !== undefined) {
       this.snap("orientation");
@@ -1043,12 +1184,19 @@ main.dash{max-width:none}
 .icons small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:var(--secondary-text-color)}
 .iconfield{display:flex;gap:6px;--mdc-icon-size:20px}.iconfield button:first-child{flex:1;display:flex;gap:8px;align-items:center}
 .pages button{touch-action:none;user-select:none}.pages button.zone-on{outline:2px dashed var(--primary-color)}
+.pages .sep{margin-left:14px;font-size:12px;color:var(--secondary-text-color)}
+.itabs{display:flex;border-bottom:1px solid var(--divider-color)}
+.itabs button{flex:1;border:0;border-radius:0;background:none;padding:7px 2px;font-size:12.5px;border-bottom:2px solid transparent;color:var(--secondary-text-color)}
+.itabs button.on{background:none;color:var(--primary-text-color);border-bottom-color:var(--primary-color)}
+.itabs i{display:inline-block;width:6px;height:6px;margin-left:3px;border-radius:50%;background:var(--primary-color);vertical-align:top}
+.inspector textarea{margin:0;resize:vertical}
 .pagerow span{--mdc-icon-size:18px;display:flex;gap:6px;align-items:center}.pagerow span.cur{font-weight:600}
 .inspector h2{margin:0;display:flex;gap:8px;align-items:center}
 .inspector p{margin:0}
 details{border:1px solid var(--divider-color);border-radius:8px;padding:8px}
 summary{cursor:pointer}
 details>label,.sub{margin-top:8px}
+.inspector>.sub{margin-top:-4px}
 .sub{display:flex;flex-direction:column;gap:8px;padding-left:10px;border-left:2px solid var(--divider-color)}
 .row{display:flex;align-items:center;gap:6px}.row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row button{padding:3px;--mdc-icon-size:16px}

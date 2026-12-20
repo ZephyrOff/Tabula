@@ -9,20 +9,22 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from .assets import async_load_image, async_save_image
-from .const import DOMAIN, ENTITY_KEYS, ENTITY_LISTS, GESTURES, WIDGET_DOMAINS
+from .const import DOMAIN, ELEMENT_COLORS, ENTITY_KEYS, ENTITY_LISTS, GESTURES, WIDGET_DOMAINS
 from .hub import iter_widgets
 
 ICON = vol.Match(r"^[a-z0-9-]{0,60}$")
 ID = vol.Match(r"^[A-Za-z0-9_-]{1,40}$")
 
 TEXT = vol.All(str, vol.Length(max=255))
+TEMPLATE = vol.All(str, vol.Length(max=4000))
 COLOR = vol.Match(r"^(#[0-9a-fA-F]{6})?$")
 ENTITY = vol.Match(r"^[a-z_]+\.[a-z0-9_]+$")
 IMAGE = vol.Match(r"^([0-9a-f]{16})?$")
 ACTION = vol.Schema(
     {
-        vol.Required("action"): vol.In(["none", "toggle", "more-info", "navigate", "perform-action"]),
+        vol.Required("action"): vol.In(["none", "toggle", "more-info", "navigate", "popup", "perform-action"]),
         vol.Optional("page"): ID,
+        vol.Optional("popup"): ID,
         vol.Optional("entity"): ENTITY,
         vol.Optional("service"): vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"),
         vol.Optional("target"): vol.Any(ENTITY, [ENTITY]),
@@ -34,11 +36,14 @@ BASE_WIDGET = {
     vol.Required("id"): ID,
     vol.Required("type"): vol.In(list(WIDGET_DOMAINS)),
     vol.Optional("entity"): str,
-    vol.Optional("name"): TEXT,
+    vol.Optional("name"): TEMPLATE,
+    vol.Optional("secondary"): TEMPLATE,
+    vol.Optional("secondary_color"): COLOR,
     vol.Optional("icon"): ICON,
     vol.Optional("color"): COLOR,
     vol.Optional("color2"): COLOR,
-    vol.Optional("span"): vol.In([12, 6, 4, 3, 0]),
+    **{vol.Optional(k): COLOR for k in ELEMENT_COLORS},
+    vol.Optional("span"): vol.In([12, 9, 8, 6, 4, 3, 0]),
     vol.Optional("perm"): vol.In(["read", "cmd", "pin"]),
     vol.Optional("visible"): {vol.Optional("entity"): ENTITY, vol.Optional("state"): TEXT, vol.Optional("invert"): bool},
     **{vol.Optional(f"{g}_action"): ACTION for g in GESTURES},
@@ -83,7 +88,7 @@ BASE_WIDGET = {
     vol.Optional("device_type"): vol.In(["hue", "aqara"]),
     vol.Optional("segments"): vol.All(int, vol.Range(min=2, max=50)),
     vol.Optional("topic"): TEXT,
-    vol.Optional("text"): TEXT,
+    vol.Optional("text"): TEMPLATE,
     vol.Optional("activity"): TEXT,
     vol.Optional("source"): TEXT,
 }
@@ -100,6 +105,21 @@ PAGE = vol.Schema(
         vol.Optional("widths"): vol.All([vol.All(vol.Coerce(float), vol.Range(min=0.25, max=4))], vol.Length(max=6)),
     }
 )
+# un popup : une page flottante avec ses propres colonnes
+POPUP = vol.Schema(
+    {
+        vol.Required("id"): ID,
+        vol.Required("name"): str,
+        vol.Optional("icon"): ICON,
+        vol.Required("cols"): vol.All([[WIDGET]], vol.Length(min=1, max=3)),
+        vol.Optional("position"): vol.In(["bottom", "center", "right", "full"]),
+        vol.Optional("timeout"): vol.All(int, vol.Range(min=0, max=600)),
+        vol.Optional("dim"): bool,
+        vol.Optional("wake"): bool,
+        vol.Optional("dock"): bool,
+        vol.Optional("trigger"): {vol.Optional("entity"): ENTITY, vol.Optional("state"): TEXT},
+    }
+)
 PROFILE = vol.Schema(
     {
         vol.Required("id"): ID,
@@ -109,13 +129,20 @@ PROFILE = vol.Schema(
             vol.Optional("card"): vol.All(int, vol.Range(min=0, max=100)),
             vol.Optional("radius"): vol.All(int, vol.Range(min=0, max=40)),
             vol.Optional("size"): vol.All(int, vol.Range(min=80, max=140)),
-            vol.Optional("bg"): vol.In(["aubergine", "ocean", "braise", "foret", "noir", "custom", "image"]),
-            **{vol.Optional(k): COLOR for k in ("bg_color", "bg_color2", "card_color", "text_color", "border_color")},
+            vol.Optional("bg"): vol.In(["aubergine", "ocean", "braise", "foret", "noir", "custom", "halo", "image"]),
+            **{vol.Optional(k): COLOR for k in ("halo_base", "halo_left", "halo_right")},
+            **{
+                vol.Optional(f"halo_{side}_{key}"): vol.All(int, vol.Range(min=0, max=150))
+                for side in ("left", "right")
+                for key in ("size", "power", "y")
+            },
+            **{vol.Optional(k): COLOR for k in ("bg_color", "bg_color2", "card_color", "text_color", "border_color", *ELEMENT_COLORS)},
             vol.Optional("image"): IMAGE,
             vol.Optional("nav"): vol.In(["bottom", "top", "left", "none"]),
             vol.Optional("orientation"): vol.In(["landscape", "portrait"]),
         },
         vol.Required("pages"): vol.All([PAGE], vol.Length(min=1)),
+        vol.Optional("popups"): vol.All([POPUP], vol.Length(max=20)),
     }
 )
 
@@ -220,6 +247,8 @@ async def ws_profile_save(hass, hub, connection, msg):
     hub.profiles[profile["id"]] = profile
     await hub.async_save()
     await hub.async_refresh()
+    for device_id in hub.devices:  # les listes « Page » et « Popup » suivent
+        hub.set_telemetry(device_id, {})
     connection.send_result(msg["id"])
 
 

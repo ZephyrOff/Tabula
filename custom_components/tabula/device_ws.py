@@ -10,10 +10,12 @@ from aiohttp import WSMsgType, web
 
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.exceptions import TemplateError
+from homeassistant.helpers.event import TrackTemplate, async_track_state_change_event, async_track_template_result
+from homeassistant.helpers.template import Template
 
 from .const import DOMAIN, PROTOCOL, WS_URL
-from .hub import ActionError, Hub
+from .hub import TEMPLATE_ERROR, ActionError, Hub, iter_templates
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -26,6 +28,7 @@ TELEMETRY_KEYS = {
     "volume_media",
     "volume_notification",
     "page",
+    "popup",
     "last_interaction",
     "app_version",
     "admin",
@@ -40,6 +43,7 @@ class Session:
         self.socket = socket
         self.device_id = device_id
         self._unsubscribe = None
+        self._templates = None
         self._lock = asyncio.Lock()
 
     async def async_send(self, message: dict) -> None:
@@ -56,7 +60,30 @@ class Session:
         entities = self.hub.entities_of(self.device_id)
         if entities:
             self._unsubscribe = async_track_state_change_event(self.hass, list(entities), self._on_state)
+        self._track_templates()
         await self.async_send(self.hub.config_message(self.device_id))
+
+    def _track_templates(self) -> None:
+        """Suit les modèles du profil et n'envoie que les textes qui changent."""
+        targets: dict[str, list] = {}
+        templates = {}
+        for widget, field, source in iter_templates(self.hub.profile_of(self.device_id)):
+            template = Template(source, self.hass)
+            templates[template.template] = template
+            targets.setdefault(template.template, []).append((widget["id"], field))
+        if not templates:
+            return
+
+        @callback
+        def changed(event, updates) -> None:
+            for update in updates:
+                value = TEMPLATE_ERROR if isinstance(update.result, TemplateError) else str(update.result).strip()
+                for widget_id, field in targets.get(update.template.template, []):
+                    self.hass.async_create_task(
+                        self.async_send({"type": "template", "widget": widget_id, "field": field, "value": value})
+                    )
+
+        self._templates = async_track_template_result(self.hass, [TrackTemplate(t, None) for t in templates.values()], changed)
 
     @callback
     def _on_state(self, event: Event) -> None:
@@ -69,6 +96,9 @@ class Session:
         if self._unsubscribe:
             self._unsubscribe()
             self._unsubscribe = None
+        if self._templates:
+            self._templates.async_remove()
+            self._templates = None
 
     async def async_close(self) -> None:
         self.stop_tracking()

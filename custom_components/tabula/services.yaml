@@ -1,0 +1,47 @@
+notification:
+  name: Notification sur tablette
+  description: Affiche une notification en haut de l'écran des tablettes.
+  fields:
+    device_id:
+      name: Tablettes
+      description: Laisser vide pour toutes les tablettes.
+      selector:
+        device:
+          integration: tabula
+          multiple: true
+    primary:
+      name: Texte principal
+      required: true
+      example: Quelqu'un sonne
+      selector:
+        text:
+    secondary:
+      name: Texte secondaire
+      example: Porte d'entrée
+      selector:
+        text:
+          multiline: true
+    icon:
+      name: Icône
+      default: mdi:bell
+      selector:
+        icon:
+    color:
+      name: Couleur
+      selector:
+        color_rgb:
+    duration:
+      name: Durée
+      description: En secondes. 0 = la notification reste jusqu'à ce qu'on la touche.
+      default: 10
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s
+          mode: box
+    wake:
+      name: Allumer l'écran
+      default: true
+      selector:
+        boolean:

@@ -1,5 +1,5 @@
 // Aperçu fidèle de la tablette : mêmes dimensions (1 px = 1 dp) et mêmes règles que l'application.
-import { BACKGROUNDS, TYPES } from "./schema.js?v=0.5.0";
+import { BACKGROUNDS, HALO, TEMPLATE_TYPES, TYPES } from "./schema.js?v=0.6.0";
 
 export const DEVICES = {
   t805: ["Galaxy Tab S 10.5 (SM-T805)", 1280, 800],
@@ -25,12 +25,12 @@ const VACUUM = { docked: "Sur sa base", cleaning: "Nettoyage", returning: "Retou
 const CLASS_ICONS = { temperature: "thermometer", humidity: "water-percent", power: "flash", battery: "battery", energy: "lightning-bolt", door: "door", window: "window-closed", motion: "motion-sensor" };
 
 const bubble = (name, active, color, cls = "") =>
-  `<span class="bubble ${cls}" style="${active ? `color:${color};background:${rgba(color, 0.26)}` : ""}">${icon(name)}</span>`;
-const labels = (name, sub) => `<div class="labels"><b>${esc(name)}</b>${sub === null ? "" : `<small>${esc(sub)}</small>`}</div>`;
+  `<span class="bubble ${cls}" style="${active ? `color:var(--ico,${color});background:var(--icobg,${rgba(color, 0.26)})` : ""}">${icon(name)}</span>`;
+const labels = (name, sub, color) => `<div class="labels"><b>${esc(name)}</b>${sub === null || sub === "" ? "" : `<small style="${color ? `color:${color};opacity:1` : ""}">${esc(sub)}</small>`}</div>`;
 const slider = (value, color) =>
-  `<div class="slider"><i style="width:${value}%;background:${color}"></i><span style="left:clamp(9px,${value}%,calc(100% - 9px))"></span></div>`;
-const chip = (html, on = false, color = "#2196f3") => `<span class="chip" style="${on ? `background:${rgba(color, 0.45)}` : ""}">${html}</span>`;
-const square = (name, on = false) => `<span class="square" style="${on ? "background:#ffffff55" : ""}">${icon(name)}</span>`;
+  `<div class="slider"><i style="width:${value}%;background:var(--slider,${color})"></i><span style="left:clamp(9px,${value}%,calc(100% - 9px))"></span></div>`;
+const chip = (html, on = false, color = "#2196f3") => `<span class="chip" style="${on ? `background:var(--active,${rgba(color, 0.45)})` : ""}">${html}</span>`;
+const square = (name, on = false) => `<span class="square" style="${on ? "background:var(--active,#ffffff55)" : ""}">${icon(name)}</span>`;
 
 export function sparkline(values, color, opacity = 55) {
   if (!values || values.length < 2) return "";
@@ -172,10 +172,15 @@ function content(w, ctx) {
       const momentary = ["scene", "script", "button", "input_button"].includes(domain);
       const color = w.color || accent;
       const glyph = w.icon || (domain === "scene" ? "palette" : domain === "script" ? "play" : "power");
+      // sans entité : un bouton libre, avec ses deux textes
+      const free = !w.entity;
+      const primary = free ? w.name || "" : name;
+      const second = w.secondary || (free ? "" : s === "unavailable" ? "Indisponible" : momentary ? "Lancer" : on ? "Activé" : "Désactivé");
+      const faded = free ? "" : dim;
       if (w.style === "tile")
-        return card(`<span>${icon(glyph)}</span><b>${esc(name)}</b>`, `${dim};${on ? `background:${rgba(color, 0.45)}` : ""}`, "tile");
-      const sub = s === "unavailable" ? "Indisponible" : momentary ? "Lancer" : on ? "Activé" : "Désactivé";
-      return card(`<div class="head">${bubble(glyph, on, color)}${labels(name, sub)}</div>`, dim);
+        return card(`<span style="color:var(--ico,${w.color || "inherit"})">${icon(glyph)}</span><b>${esc(primary)}</b>${w.secondary ? `<small style="color:${w.secondary_color || "inherit"}">${esc(w.secondary)}</small>` : ""}`,
+          `${faded};${on ? `background:${rgba(color, 0.45)}` : ""}`, "tile");
+      return card(`<div class="head">${bubble(glyph, on || (free && Boolean(w.color || w.icon_color || ctx.theme.icon_color)), color)}${labels(primary, second, w.secondary_color)}</div>`, faded);
     }
     case "cover": {
       const position = num(a.current_position);
@@ -243,7 +248,15 @@ export function visible(w, hass) {
   return (hass.states[rule.entity]?.state === (rule.state || "on")) !== Boolean(rule.invert);
 }
 
-function widget(w, ctx) {
+// couleurs par élément, transmises à la feuille de style
+const VARS = { slider_color: "--slider", track_color: "--track", button_color: "--btn", button_text_color: "--btntext", active_color: "--active", icon_color: "--ico", icon_bg: "--icobg" };
+const elementVars = (source) => Object.entries(VARS).filter(([key]) => source[key]).map(([key, name]) => `${name}:${source[key]}`);
+
+function widget(source, ctx) {
+  // les modèles sont remplacés par leur résultat avant le dessin
+  const w = TEMPLATE_TYPES.includes(source.type) && ctx.text
+    ? { ...source, name: ctx.text(source.name), secondary: ctx.text(source.secondary), text: ctx.text(source.text) }
+    : source;
   const inner =
     w.type === "group"
       ? `<div class="${w.background === false ? "" : "card inbg"}">${w.name ? `<div class="gtitle">${esc(w.name)}</div>` : ""}<div class="flow" data-zone="${esc(w.id)}">${(w.items || []).map((x) => widget(x, ctx)).join("") || '<div class="empty">Glisse des widgets ici</div>'}</div></div>`
@@ -258,12 +271,18 @@ function widget(w, ctx) {
   if (w.text_color && w.type !== "banner") look.push(`color:${w.text_color}`);
   if (w.radius !== undefined) look.push(`--rad:${w.radius}px`);
   if (w.border_color) look.push(`--line:1px solid ${w.border_color}`);
+  look.push(...elementVars(w));
   const own = w.card_color || w.card_opacity !== undefined ? "own" : "";
   return `<div class="${cls} ${own}" data-id="${esc(w.id)}" style="${[width, ...look].join(";")}">${inner}</div>`;
 }
 
 export function background(style, image) {
   if (style.bg === "custom") return `linear-gradient(160deg,${style.bg_color || "#1b1030"},${style.bg_color2 || style.bg_color || "#1b1030"})`;
+  if (style.bg === "halo") {
+    const v = { ...HALO, ...style };
+    const spot = (side, x) => `radial-gradient(circle ${v[`halo_${side}_size`]}cqw at ${x}% ${v[`halo_${side}_y`]}%,${rgba(v[`halo_${side}`], v[`halo_${side}_power`] / 100)},transparent 70%)`;
+    return [spot("right", 100), spot("left", 0), v.halo_base].join(",");
+  }
   if (style.bg === "image") {
     const url = image(style.image);
     if (url) return `linear-gradient(#0007,#0007),url(${url}) center/cover`;
@@ -272,7 +291,21 @@ export function background(style, image) {
   return [...spots.map(([x, y, r, c]) => `radial-gradient(circle ${r * 100}cqw at ${x * 100}% ${y * 100}%,${c},transparent 70%)`).reverse(), base].join(",");
 }
 
-export function screenHTML(profile, pageIndex, hass, selected, [, width, height], assets) {
+/** Popup dessiné par-dessus la page : mêmes règles de taille que l'application. */
+function popupHTML(popup, width, ctx) {
+  const count = popup.cols.length;
+  const position = popup.position || "bottom";
+  const size = position === "full" ? width : Math.min(width - 32, count * 380 + (count - 1) * 14 + 32);
+  const style = ctx.theme;
+  const fill = (style.bg === "custom" && style.bg_color) || (style.bg === "halo" && style.halo_base) || "#181224";
+  return `<div class="veil ${position}" style="background:${popup.dim === false ? "transparent" : "#0009"}">
+    <div class="popup" style="width:${size}px;background:${rgba(fill, 0.95)}">
+      <div class="phead">${icon(popup.icon || "dock-window")}<b>${esc(popup.name)}</b><span class="x">${icon("close")}</span></div>
+      <div class="pcols">${popup.cols.map((col, c) => `<div class="col"><div class="flow" data-zone="c${c}">${col.map((w) => widget(w, ctx)).join("") || '<div class="empty">Glisse des widgets ici</div>'}</div></div>`).join("")}</div>
+    </div></div>`;
+}
+
+export function screenHTML(profile, pageIndex, hass, selected, [, width, height], assets, popup) {
   const page = profile.pages[pageIndex];
   const style = profile.style || {};
   const accent = style.accent || "#2196f3";
@@ -293,19 +326,20 @@ export function screenHTML(profile, pageIndex, hass, selected, [, width, height]
   const ctx = { hass, accent, selected, theme: style, ...assets };
 
   const shown = profile.pages.filter((p) => p.nav !== false);
+  const docked = (profile.popups || []).filter((p) => p.dock);
   let nav = "";
   if (mode === "none") {
     if (pageIndex) nav = `<span class="home" data-goto="0">${icon("home")}</span>`;
   } else {
-    nav = `<nav class="${mode}">${(shown.length ? shown : [profile.pages[0]]).map((p) => `<span class="${p === page ? "on" : ""}" data-goto="${profile.pages.indexOf(p)}" title="${esc(p.name)}" style="${p === page ? `background:${rgba(accent, 0.4)}` : ""}">${icon(p.icon || "home")}</span>`).join("")}</nav>`;
+    nav = `<nav class="${mode}">${(shown.length ? shown : [profile.pages[0]]).map((p) => `<span class="${p === page ? "on" : ""}" data-goto="${profile.pages.indexOf(p)}" title="${esc(p.name)}" style="${p === page ? `background:${rgba(accent, 0.4)}` : ""}">${icon(p.icon || "home")}</span>`).join("")}${docked.map((p) => `<span data-gopopup="${esc(p.id)}" title="${esc(p.name)}">${icon(p.icon || "dock-window")}</span>`).join("")}</nav>`;
   }
 
   return `<div class="screen" style="width:${width}px;height:${height}px">
-    <div class="zoom" style="zoom:${zoom};width:${inner}px;height:${tall}px;--card:${rgba(style.card_color || "#0e0816", (style.card ?? 45) / 100)};--rad:${style.radius ?? 20}px;color:${style.text_color || "#fff"};--line:${style.border_color ? `1px solid ${style.border_color}` : "0 none"}">
+    <div class="zoom" style="zoom:${zoom};width:${inner}px;height:${tall}px;--card:${rgba(style.card_color || "#0e0816", (style.card ?? 45) / 100)};--rad:${style.radius ?? 20}px;color:${style.text_color || "#fff"};--line:${style.border_color ? `1px solid ${style.border_color}` : "0 none"};${elementVars(style).join(";")}">
     <div class="back" style="background:${background(style, assets.image)}"></div>
     <div class="cols" style="padding:0 22px 0 ${left}px;justify-content:${align === "start" ? "flex-start" : "center"}">${page.cols
       .map((col, c) => `<div class="col" style="width:${unit * weights[c]}px;margin-left:${(c ? 22 : 0) + spread}px"><div class="flow" data-zone="c${c}" style="padding-top:${mode === "top" ? 92 : 20}px;padding-bottom:${mode === "bottom" ? 100 : 40}px">${col.map((w) => widget(w, ctx)).join("")}</div></div>`)
-      .join("")}</div>${nav}</div></div>`;
+      .join("")}</div>${nav}${popup ? popupHTML(popup, inner, ctx) : ""}</div></div>`;
 }
 
 export const PREVIEW_CSS = `
@@ -328,7 +362,7 @@ export const PREVIEW_CSS = `
 .screen .empty{width:100%;padding:14px;text-align:center;opacity:.6;font-size:13px}
 .screen .head{position:relative;display:flex;align-items:center;min-height:46px}
 .screen .kid{margin-left:14px;margin-top:4px}
-.screen .bubble{flex:none;width:40px;height:40px;border-radius:50%;background:#ffffff14;display:flex;align-items:center;justify-content:center}
+.screen .bubble{flex:none;width:40px;height:40px;border-radius:50%;background:var(--icobg,#ffffff14);display:flex;align-items:center;justify-content:center}
 .screen .bubble.big{width:58px;height:58px;--mdc-icon-size:32px}
 .screen .labels{flex:1 1 0;min-width:0;margin-left:12px}
 .screen .labels b,.screen .labels small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -336,15 +370,15 @@ export const PREVIEW_CSS = `
 .screen .it.own>.card,.screen .it.own>.pill{background:var(--card)}
 .screen .drawer{margin-top:6px;border-radius:14px;padding:2px 6px}
 .screen .lock{position:absolute;right:4px;top:4px;opacity:.55;--mdc-icon-size:14px}
-.screen .slider{flex:1.1 1 0;position:relative;height:38px;margin-left:10px;border-radius:12px;overflow:hidden;background:#ffffff22}
+.screen .slider{flex:1.1 1 0;position:relative;height:38px;margin-left:10px;border-radius:12px;overflow:hidden;background:var(--track,#ffffff22)}
 .screen .slider i{position:absolute;left:0;top:0;bottom:0}
 .screen .slider span{position:absolute;top:28%;bottom:28%;width:4px;margin-left:-2px;border-radius:2px;background:#fff}
 .screen .buttons{display:flex;gap:6px;padding:8px 3px 0}
 .screen .chips{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0}
-.screen .chip{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:#ffffff22;border-radius:99px;padding:10px 16px;font-size:14px;font-weight:700;--mdc-icon-size:18px}
+.screen .chip{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--btn,#ffffff22);color:var(--btntext,inherit);border-radius:99px;padding:10px 16px;font-size:14px;font-weight:700;--mdc-icon-size:18px}
 .screen .buttons .chip{flex:1;padding:10px 4px}
 .screen .target{width:64px;text-align:center;font-size:18px;font-weight:700}
-.screen .square{flex:none;width:40px;height:40px;margin-left:8px;border-radius:12px;background:#ffffff22;display:flex;align-items:center;justify-content:center}
+.screen .square{flex:none;width:40px;height:40px;margin-left:8px;border-radius:12px;background:var(--btn,#ffffff22);color:var(--btntext,inherit);display:flex;align-items:center;justify-content:center}
 .screen .square.big{width:62px;height:62px;border-radius:50%;--mdc-icon-size:32px}
 .screen .title{display:flex;align-items:center;gap:12px;padding:10px 8px 4px}
 .screen .title b{font-size:16px;white-space:nowrap}
@@ -365,6 +399,7 @@ export const PREVIEW_CSS = `
 .screen .tile b{font-size:14px}
 .screen .pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;background:var(--card);border:var(--line);border-radius:99px;padding:9px 15px;font-weight:700;font-size:13px;white-space:nowrap;--mdc-icon-size:19px}
 .screen .notif{display:flex;align-items:center;border-radius:99px;padding-right:16px;background:linear-gradient(90deg,#0b2a22d9,#14523ad9 50%,#0e2a30d9)}
+.screen .notif .bubble{color:var(--ico,inherit)}
 .screen .badge{border:1px solid #ffffff33;background:#0006;border-radius:12px;padding:5px 9px;font-weight:700}
 .screen .spark{position:absolute;left:0;right:0;bottom:0;width:100%;height:75%}
 .screen .clock{display:flex;justify-content:space-between;align-items:center;padding:14px 20px}
@@ -373,7 +408,7 @@ export const PREVIEW_CSS = `
 .screen .weather div{color:#fff}
 .screen .batt{display:flex;align-items:center;gap:10px;padding:5px 4px;font-size:13px}
 .screen .batt span{width:130px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.screen .batt i{flex:1;height:8px;border-radius:9px;background:#ffffff1a;overflow:hidden}
+.screen .batt i{flex:1;height:8px;border-radius:9px;background:var(--track,#ffffff1a);overflow:hidden}
 .screen .batt u{display:block;height:100%}
 .screen .batt b{width:44px;text-align:right}
 .screen .camera,.screen .map{position:relative;aspect-ratio:16/9;border-radius:var(--rad);overflow:hidden;background:#20262c;display:flex;align-items:center;justify-content:center;--mdc-icon-size:48px}
@@ -382,7 +417,7 @@ export const PREVIEW_CSS = `
 .screen .map img{object-fit:contain}
 .screen .tag{position:absolute;left:12px;bottom:10px;background:#000a;border-radius:99px;padding:3px 10px;font-size:12px}
 .screen .scene{position:relative;display:flex;align-items:center;gap:10px;min-height:56px;padding:0 8px;border-radius:99px}
-.screen .scene .bubble{background:#0004;color:#64b5f6}
+.screen .scene .bubble{background:var(--icobg,#0004);color:var(--ico,#64b5f6)}
 .screen .scene b{font-size:13px}
 .screen .fanrow{display:flex;align-items:center;padding-top:8px}
 .screen .fanrow .slider{margin-left:0}
@@ -393,8 +428,20 @@ export const PREVIEW_CSS = `
 .screen .center{text-align:center}.screen .center b,.screen .center small{display:block}
 .screen .transport{display:flex;justify-content:center;align-items:center;gap:6px;padding:10px 0 0}
 .screen .dpad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,76px);gap:6px;max-width:250px;margin:6px auto;--mdc-icon-size:34px}
-.screen .dpad span{background:#ffffff12;border-radius:20px;display:flex;align-items:center;justify-content:center}
+.screen .dpad span{background:var(--btn,#ffffff12);color:var(--btntext,inherit);border-radius:20px;display:flex;align-items:center;justify-content:center}
 .screen .up{grid-area:1/2}.screen .left{grid-area:2/1}.screen .ok{grid-area:2/2}.screen .right{grid-area:2/3}.screen .down{grid-area:3/2}
+.screen .veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:2}
+.screen .veil.bottom{align-items:flex-end}.screen .veil.right{justify-content:flex-end;align-items:stretch}
+.screen .popup{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;max-height:90%;padding:16px;border-radius:28px;border:var(--line)}
+.screen .veil.bottom .popup{border-radius:28px 28px 0 0}
+.screen .veil.right .popup{max-height:none;border-radius:28px 0 0 28px}
+.screen .veil.full .popup{height:100%;max-height:none;border-radius:0}
+.screen .phead{display:flex;align-items:center;gap:12px;font-size:17px}
+.screen .phead b{flex:1}
+.screen .phead .x{width:40px;height:40px;border-radius:50%;background:#ffffff14;display:flex;align-items:center;justify-content:center}
+.screen .pcols{display:flex;gap:14px;align-items:flex-start;min-height:0;overflow-y:auto;scrollbar-width:none}
+.screen .pcols .col{flex:1 1 0;min-width:0;overflow:visible}
+.screen .pcols .col>.flow{min-height:120px;padding:0}
 .screen nav{position:absolute;display:flex;padding:7px;border-radius:99px;background:#140c1eee;border:1px solid #ffffff22;--mdc-icon-size:26px}
 .screen nav.bottom{left:50%;transform:translateX(-50%);bottom:14px}
 .screen nav.top{left:50%;transform:translateX(-50%);top:14px}
@@ -406,7 +453,7 @@ export const PREVIEW_CSS = `
 .screen .ctl .buttons .chip{padding:calc(7px * var(--k)) 4px}
 .screen .ctl .square,.screen .ctl .step{flex:none;width:calc(32px * var(--k));height:calc(32px * var(--k));--mdc-icon-size:calc(18px * var(--k))}
 .screen .ctl .square.big{width:calc(52px * var(--k));height:calc(52px * var(--k));--mdc-icon-size:calc(28px * var(--k))}
-.screen .ctl .step{margin-left:8px;border-radius:50%;background:#ffffff22;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:calc(16px * var(--k))}
+.screen .ctl .step{margin-left:8px;border-radius:50%;background:var(--btn,#ffffff22);color:var(--btntext,inherit);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:calc(16px * var(--k))}
 .screen .ctl .step + .target{width:52px;font-size:16px;margin-left:0}
 .screen .ctl .dpad{grid-template-rows:repeat(3,calc(60px * var(--k)));max-width:calc(210px * var(--k));--mdc-icon-size:calc(28px * var(--k))}
 `;

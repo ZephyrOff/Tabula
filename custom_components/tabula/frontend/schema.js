@@ -2,7 +2,7 @@
 // L'application Android applique les mêmes valeurs par défaut.
 
 const TOGGLES = ["switch", "input_boolean", "light", "fan", "script", "scene", "button", "input_button"];
-export const SPANS = [[12, "Pleine"], [6, "Moitié"], [4, "Tiers"], [3, "Quart"]];
+export const SPANS = [[12, "Pleine"], [9, "Trois quarts"], [8, "Deux tiers"], [6, "Moitié"], [4, "Tiers"], [3, "Quart"]];
 
 // champ : [clé, libellé, genre, options]
 const F = {
@@ -36,7 +36,7 @@ export const TYPES = {
       ["entity", "Entité", "entity", [], (w) => (w.kind || "state") === "state"],
       ["entities", "Entités suivies", "entities", ["person", "device_tracker", "sensor", "binary_sensor"], (w) => (w.kind || "state") !== "state"], F.color],
   },
-  notif: { n: "Notification", i: "bell-outline", cat: "Informations", name: "Message", add: { name: "Poubelle à sortir", icon: "trash-can" }, f: [["badge_entity", "Valeur en étiquette", "entity", ["sensor", "input_number", "input_text"]], ["text", "Étiquette fixe", "text"]] },
+  notif: { n: "Notification", i: "bell-outline", cat: "Informations", name: "Message", add: { name: "Poubelle à sortir", icon: "trash-can" }, f: [["badge_entity", "Valeur en étiquette", "entity", ["sensor", "input_number", "input_text"]], ["text", "Étiquette fixe", "template"]] },
   sensor: { n: "Capteur", i: "thermometer", cat: "Informations", d: ["sensor", "binary_sensor", "input_number", "number"], add: { graph: true, span: 6 }, f: [...F.graph, F.color] },
   clock: { n: "Heure et météo", i: "clock-outline", cat: "Informations", noName: true, noIcon: true, f: [["weather_entity", "Météo", "entity", ["weather"]]] },
   battery: { n: "Batteries", i: "battery-70", cat: "Informations", name: "Titre (facultatif)", noIcon: true, f: [["entities", "Capteurs de batterie", "entities", ["sensor"]]] },
@@ -50,7 +50,7 @@ export const TYPES = {
   },
   scene: { n: "Scène", i: "palette", cat: "Lumières", d: ["scene", "script"], add: { color: "#4f7a6a", color2: "#d9d3b0", span: 6 }, f: [["color", "Couleur de gauche", "color"], ["color2", "Couleur de droite", "color"]] },
   allscenes: { n: "Toutes les scènes", i: "dots-horizontal", cat: "Lumières", add: { name: "Toutes les scènes", span: 6 }, f: [["entities", "Scènes proposées", "entities", ["scene", "script"]]] },
-  toggle: { n: "Bouton", i: "gesture-tap-button", cat: "Appareils", d: TOGGLES, add: { span: 6 }, f: [["style", "Apparence", "select", [["row", "Ligne"], ["tile", "Tuile"]]], F.color] },
+  toggle: { n: "Bouton", i: "gesture-tap-button", cat: "Appareils", d: TOGGLES, name: "Texte principal", add: { span: 6 }, f: [["secondary", "Texte secondaire", "template"], ["secondary_color", "Couleur du texte secondaire", "color"], ["style", "Apparence", "select", [["row", "Ligne"], ["tile", "Tuile"]]], F.color] },
   cover: { n: "Volet", i: "window-shutter", cat: "Appareils", d: ["cover"], add: { buttons: true, projection: 30 }, f: [["buttons", "Afficher des boutons", "bool", true], ["button_open", "Bouton Ouvrir", "bool", true, (w) => w.buttons !== false],
     ["button_stop", "Bouton Stop", "bool", true, (w) => w.buttons !== false], ["button_close", "Bouton Fermer", "bool", true, (w) => w.buttons !== false], ["projection", "Position « Projection » (0 : pas de bouton)", "int", [0, 100]], F.buttons, F.color] },
   climate: { n: "Radiateur", i: "radiator", cat: "Appareils", d: ["climate"], f: [F.buttons, F.color] },
@@ -71,10 +71,30 @@ export const TYPES = {
 export const APPEARANCE = [["card_color", "Couleur de fond", "color"], ["card_opacity", "Opacité du fond (%)", "range", [0, 100, 45]],
   ["text_color", "Couleur du texte", "color"], ["radius", "Arrondi", "range", [0, 40, 20]], ["border_color", "Bordure", "color"]];
 
+// widgets dont les textes acceptent un modèle Jinja ({{ … }}), calculé par Home Assistant
+export const TEMPLATE_TYPES = ["toggle", "pill", "notif", "title"];
+
+// couleurs par élément : [clé, libellé, widgets concernés]
+const SLIDERS = ["light", "strip", "cover", "fan", "media"];
+const BUTTONS = ["light", "strip", "cover", "climate", "fan", "vacuum", "media", "remote"];
+const BUBBLES = ["light", "strip", "lightall", "sensor", "toggle", "cover", "climate", "fan", "plug", "room", "notif", "scene", "allscenes"];
+export const ELEMENTS = [
+  ["slider_color", "Curseur : remplissage", SLIDERS],
+  ["track_color", "Curseur : fond", [...SLIDERS, "battery"]],
+  ["button_color", "Boutons : fond", BUTTONS],
+  ["button_text_color", "Boutons : texte et icônes", BUTTONS],
+  ["active_color", "Bouton actif (projection, oscillation, étage…)", ["cover", "fan", "vacuum", "media"]],
+  ["icon_color", "Icône quand l'appareil est actif", BUBBLES],
+  ["icon_bg", "Fond de l'icône", BUBBLES],
+];
+// réglages d'un type de widget qui vont dans l'onglet Style
+export const STYLE_KEYS = ["color", "color2", "button_size", "shade", "height", "text_size", "text_color", "text_bg", "text_bg_opacity",
+  "text_align", "text_valign", "text_shadow", "secondary_color", "graph_color", "graph_opacity", "members_bg"];
+
 export const CATEGORIES = [...new Set(Object.values(TYPES).map((t) => t.cat))];
 
 export const GESTURES = [["tap", "Appui"], ["double_tap", "Double appui"], ["hold", "Appui long"]];
-export const ACTIONS = [["toggle", "Basculer"], ["more-info", "Plus d'infos"], ["navigate", "Aller à une page"], ["perform-action", "Exécuter une action"], ["none", "Rien"]];
+export const ACTIONS = [["toggle", "Basculer"], ["more-info", "Plus d'infos"], ["navigate", "Aller à une page"], ["popup", "Ouvrir un popup"], ["perform-action", "Exécuter une action"], ["none", "Rien"]];
 
 /** Ce que fait un geste quand aucune action n'est choisie. */
 export function defaultAction(type, gesture) {
@@ -88,6 +108,24 @@ export function defaultAction(type, gesture) {
   }
   if (["light", "strip", "lightall"].includes(type)) return "Réglage de la lumière";
   return [...toggles, ...info, "scene"].includes(type) ? "Plus d'infos" : "Rien";
+}
+
+// dégradé à deux côtés : une couleur de base et un halo de chaque bord
+export const HALO = {
+  halo_base: "#22064f", halo_left: "#46607c", halo_right: "#8f3449",
+  halo_left_size: 90, halo_left_power: 100, halo_left_y: 55,
+  halo_right_size: 80, halo_right_power: 100, halo_right_y: 35,
+};
+
+/** Réglages de départ tirés d'un fond existant. */
+export function haloFrom(name) {
+  const [, base, spots] = BACKGROUNDS[name] || BACKGROUNDS.aubergine;
+  const values = { ...HALO, halo_base: base };
+  for (const [side, spot] of [["left", spots.find((s) => s[0] < 0.5)], ["right", spots.find((s) => s[0] >= 0.5)]]) {
+    if (!spot) values[`halo_${side}_power`] = 0;
+    else Object.assign(values, { [`halo_${side}`]: spot[3], [`halo_${side}_size`]: Math.round(spot[2] * 100), [`halo_${side}_y`]: Math.round(spot[1] * 100), [`halo_${side}_power`]: 100 });
+  }
+  return values;
 }
 
 export const BACKGROUNDS = {
