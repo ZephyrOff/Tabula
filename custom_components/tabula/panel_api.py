@@ -12,7 +12,16 @@ from .assets import async_load_image, async_save_image
 from .const import DOMAIN, ELEMENT_COLORS, ENTITY_KEYS, ENTITY_LISTS, GESTURES, WIDGET_DOMAINS
 from .hub import iter_widgets
 
-ICON = vol.Match(r"^[a-z0-9-]{0,60}$")
+# « nom » (Material Design Icons) ou « pack:nom » (pack d'icônes ajouté à HA)
+ICON = vol.Match(r"^([a-z0-9_-]{1,30}:)?[A-Za-z0-9_-]{0,80}$")
+# dessin d'une icône de pack, relevé par le panneau : la tablette ne peut pas exécuter le pack
+SHAPE = vol.Schema(
+    {
+        vol.Required("path"): vol.All(str, vol.Length(max=30000)),
+        vol.Optional("secondary"): vol.All(str, vol.Length(max=30000)),
+        vol.Required("viewBox"): vol.Match(r"^[0-9. -]{3,60}$"),
+    }
+)
 ID = vol.Match(r"^[A-Za-z0-9_-]{1,40}$")
 
 TEXT = vol.All(str, vol.Length(max=255))
@@ -29,6 +38,19 @@ ACTION = vol.Schema(
         vol.Optional("service"): vol.Match(r"^[a-z0-9_]+\.[a-z0-9_]+$"),
         vol.Optional("target"): vol.Any(ENTITY, [ENTITY]),
         vol.Optional("data"): dict,
+    }
+)
+
+# apparence appliquée quand une règle d'état est vraie
+RULE = vol.Schema(
+    {
+        vol.Optional("entity"): ENTITY,
+        vol.Optional("op"): vol.In(["eq", "ne", "lt", "gt"]),
+        vol.Optional("value"): TEXT,
+        vol.Optional("icon"): ICON,
+        vol.Optional("anim"): vol.In(["none", "pulse", "spin"]),
+        vol.Optional("secondary"): TEXT,
+        **{vol.Optional(k): COLOR for k in ("card_color", "border_color", "text_color", *ELEMENT_COLORS)},
     }
 )
 
@@ -85,6 +107,12 @@ BASE_WIDGET = {
     vol.Optional("extra"): bool,
     vol.Optional("art"): bool,
     vol.Optional("background"): bool,
+    vol.Optional("rules"): vol.All([RULE], vol.Length(max=20)),
+    vol.Optional("gradient"): bool,
+    vol.Optional("margin_top"): vol.All(int, vol.Range(min=0, max=80)),
+    vol.Optional("margin_bottom"): vol.All(int, vol.Range(min=0, max=80)),
+    vol.Optional("gap"): vol.All(int, vol.Range(min=0, max=30)),
+    vol.Optional("points"): vol.All(int, vol.Range(min=2, max=9)),
     vol.Optional("device_type"): vol.In(["hue", "aqara"]),
     vol.Optional("segments"): vol.All(int, vol.Range(min=2, max=50)),
     vol.Optional("topic"): TEXT,
@@ -143,6 +171,7 @@ PROFILE = vol.Schema(
         },
         vol.Required("pages"): vol.All([PAGE], vol.Length(min=1)),
         vol.Optional("popups"): vol.All([POPUP], vol.Length(max=20)),
+        vol.Optional("icons"): vol.All({ICON: SHAPE}, vol.Length(max=200)),
     }
 )
 

@@ -10,7 +10,7 @@ PAIR_ATTEMPTS = 5
 PIN_ATTEMPTS = 5
 PIN_LOCK = 60
 
-TOGGLE_DOMAINS = ("switch", "input_boolean", "light", "fan", "script", "scene", "button", "input_button")
+TOGGLE_DOMAINS = ("switch", "input_boolean", "light", "fan", "script", "scene", "button", "input_button", "automation")
 
 # type de widget -> domaines acceptés pour l'entité principale (vide : libre ou sans entité)
 WIDGET_DOMAINS = {

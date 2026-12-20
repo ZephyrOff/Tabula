@@ -1,6 +1,6 @@
 // Panneau Tabula : tablettes, profils et dashboards.
-import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.6.0";
-import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, ELEMENTS, GESTURES, HALO, SPANS, STYLE_KEYS, TEMPLATE_TYPES, TYPES, defaultAction, haloFrom } from "./schema.js?v=0.6.0";
+import { DEVICES, PREVIEW_CSS, esc, icon, screenHTML } from "./preview.js?v=0.7.0";
+import { ACTIONS, APPEARANCE, BACKGROUNDS, CATEGORIES, ELEMENTS, GESTURES, HALO, SPANS, STYLE_KEYS, TEMPLATE_TYPES, TYPES, PARTS, partOf, RULE_OPS, RULE_CHANGES, activeRule, defaultAction, haloFrom } from "./schema.js?v=0.7.0";
 
 const uid = (p) => p + Math.random().toString(36).slice(2, 9);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -29,6 +29,11 @@ const FRENCH = { lumiere: "lightbulb ceiling-light lamp", lampe: "lamp lightbulb
 const newPage = (name, iconName) => ({ id: uid("pg"), name, icon: iconName, nav: true, maxWidth: 600, align: "center", cols: [[], []] });
 const newPopup = (name) => ({ id: uid("pop"), name, icon: "dock-window", position: "bottom", timeout: 30, dim: true, wake: true, cols: [[]] });
 const widgetsOf = (profile) => [...profile.pages, ...(profile.popups || [])].flatMap((g) => g.cols.flat()).flatMap((w) => [w, ...(w.items || [])]);
+const domainOf = (id) => String(id).split(".")[0];
+const plain = (text) => String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+/** Noms des icônes « pack:nom » utilisées par un profil. */
+const packIcons = (profile) => [...new Set([...profile.pages, ...(profile.popups || []), ...widgetsOf(profile).flatMap((w) => [w, ...(w.members || []), ...(w.rules || [])])]
+  .map((x) => x.icon).filter((n) => n?.includes(":")))];
 const isTemplate = (value) => /\{\{|\{%/.test(value || "");
 const freshIds = (w) => { w.id = uid("w"); (w.items || []).forEach(freshIds); return w; };
 
@@ -74,6 +79,12 @@ class TabulaPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointermove", (e) => this.onMove(e));
     this.shadowRoot.addEventListener("pointerup", () => this.onUp());
     this.shadowRoot.addEventListener("pointercancel", () => this.onUp());
+    this.stylePart = "card";
+    this.ruleOpen = -1;
+    this.shadowRoot.addEventListener("focusin", (e) => this.openList(e.composedPath()[0]));
+    this.shadowRoot.addEventListener("focusout", (e) => { if (this.list?.input === e.composedPath()[0]) this.closeList(); });
+    this.shadowRoot.addEventListener("keydown", (e) => this.listKey(e));
+    this.shadowRoot.addEventListener("scroll", (e) => { if (this.list && !this.list.box.contains(e.target)) this.placeList(); }, true);
     this.device = stored("device", "a9");
     this._observer = new ResizeObserver(() => this.fit());
     await this.load();
@@ -176,7 +187,24 @@ class TabulaPanel extends HTMLElement {
     this.sel = null;
   }
 
+  /** La tablette ne peut pas exécuter les packs d'icônes : on joint le dessin de chaque icône au profil. */
+  async resolveIcons(profile) {
+    const known = profile.icons || {};
+    const icons = {};
+    for (const name of packIcons(profile)) {
+      const [prefix, short] = name.split(":");
+      const get = window.customIcons?.[prefix]?.getIcon || window.customIconsets?.[prefix];
+      let shape = null;
+      try { shape = get && (await get(short)); } catch { /* pack indisponible */ }
+      if (shape?.path) icons[name] = { path: shape.path, viewBox: shape.viewBox || "0 0 24 24", ...(shape.secondaryPath ? { secondary: shape.secondaryPath } : {}) };
+      else if (known[name]) icons[name] = known[name];
+    }
+    if (Object.keys(icons).length) profile.icons = icons;
+    else delete profile.icons;
+  }
+
   async saveProfile(profile) {
+    await this.resolveIcons(profile);
     await this.attempt(this.call("profile_save", { profile }));
     this.openProfile(profile);
     await this.load();
@@ -279,6 +307,13 @@ class TabulaPanel extends HTMLElement {
       if (el) el.scrollTop = top;
     }
     if (this.picker) this.shadowRoot.append(this.picker.box);
+    this.closeList();
+    for (const input of this.shadowRoot.querySelectorAll("input[list]")) {
+      // la liste de recherche remplace les suggestions du navigateur
+      input.dataset.list = input.getAttribute("list");
+      input.removeAttribute("list");
+      input.autocomplete = "off";
+    }
     this._observer.disconnect();
     if (this.tab === "dash") {
       this._observer.observe(this.shadowRoot.getElementById("stage"));
@@ -447,16 +482,27 @@ class TabulaPanel extends HTMLElement {
     const [scope, index] = target.split(":");
     if (scope === "page") return this.page;
     const w = this.find(this.sel).w;
+    if (scope === "rule") return w.rules[Number(index)];
     return scope === "member" ? w.members[Number(index)] : w;
   }
 
   async openIcons(target) {
-    const { MDI_NAMES } = await import("./mdi-names.js?v=0.6.0");
+    const { MDI_NAMES } = await import("./mdi-names.js?v=0.7.0");
     this.closeIcons();
     const box = document.createElement("div");
     box.className = "picker";
     box.innerHTML = `<div class="card sheet"><div class="row"><input data-search placeholder="Chercher : lampe, volet, sofa…" aria-label="Chercher une icône"><button data-closeicons>Fermer</button></div><p class="muted"></p><div class="icons"></div></div>`;
-    this.picker = { box, target, names: MDI_NAMES.split(" ") };
+    // packs ajoutés à Home Assistant (hue, etc.)
+    const packs = {};
+    for (const [prefix, pack] of Object.entries(window.customIcons || {})) {
+      try {
+        const list = await pack.getIconList?.();
+        if (list?.length) packs[prefix] = list.map((x) => `${prefix}:${x.name}`);
+      } catch { /* pack illisible */ }
+    }
+    this.picker = { box, target, names: [...MDI_NAMES.split(" "), ...Object.values(packs).flat()] };
+    if (Object.keys(packs).length) box.querySelector("input").insertAdjacentHTML("afterend",
+      `<select data-pack aria-label="Pack d'icônes"><option value="">Tous les packs</option><option value="mdi">mdi</option>${Object.keys(packs).map((p) => `<option>${esc(p)}</option>`).join("")}</select>`);
     this.shadowRoot.append(box);
     this.searchIcons("");
     box.querySelector("input").focus();
@@ -464,14 +510,17 @@ class TabulaPanel extends HTMLElement {
 
   searchIcons(text) {
     const { box, names } = this.picker;
-    const query = text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    let found = ICONS;
+    const query = plain(text.trim());
+    const pack = box.querySelector("[data-pack]")?.value || "";
+    const short = (n) => n.slice(n.indexOf(":") + 1).toLowerCase();
+    const pool = !pack ? names : names.filter((n) => (pack === "mdi" ? !n.includes(":") : n.startsWith(`${pack}:`)));
+    let found = pack && pack !== "mdi" ? pool : ICONS;
     if (query) {
       const words = [query.replace(/^mdi:/, ""), ...Object.entries(FRENCH).filter(([fr]) => fr.startsWith(query)).flatMap(([, en]) => en.split(" "))];
       // les noms qui commencent par le mot cherché d'abord
-      found = [...new Set(words.flatMap((w) => names.filter((n) => n.startsWith(w))).concat(words.flatMap((w) => names.filter((n) => n.includes(w)))))];
+      found = [...new Set(words.flatMap((w) => pool.filter((n) => short(n).startsWith(w))).concat(words.flatMap((w) => pool.filter((n) => n.toLowerCase().includes(w)))))];
     }
-    box.querySelector("p").textContent = !query ? "Icônes courantes. Tape un mot pour chercher dans toute la bibliothèque." : found.length > 240 ? `${found.length} résultats, 240 affichés : précise la recherche.` : `${found.length} résultat(s)`;
+    box.querySelector("p").textContent = !query && found === ICONS ? "Icônes courantes. Tape un mot pour chercher dans toute la bibliothèque." : found.length > 240 ? `${found.length} résultats, 240 affichés : précise la recherche.` : `${found.length} résultat(s)`;
     box.querySelector(".icons").innerHTML = found.slice(0, 240).map((n) => `<button data-pick="${n}" title="${n}">${icon(n)}<small>${n}</small></button>`).join("");
   }
 
@@ -511,10 +560,89 @@ class TabulaPanel extends HTMLElement {
     this.changed();
   }
 
+  /** Une pastille par couleur ; elle ouvre la palette. */
   colorField(scope, key, label, current) {
-    return `<div class="field"><span>${esc(label)}</span><div class="swatches">${ACCENTS.map((c) => `<button class="swatch ${c === current ? "on" : ""}" style="background:${c}" data-color="${scope}.${key}:${c}" title="${c}"></button>`).join("")}
-      <input type="color" data-k="${scope}.${key}" value="${current || "#ffffff"}" aria-label="${esc(label)}">
-      ${current ? `<button data-color="${scope}.${key}:">Par défaut</button>` : ""}</div></div>`;
+    const path = `${scope}.${key}`;
+    const open = this.palette === path;
+    return `<div class="field"><div class="colorrow"><span>${esc(label)}</span><button class="swatch ${current ? "" : "unset"}" ${current ? `style="background:${current}"` : ""} data-palette="${path}" title="${current || "Par défaut"}" aria-label="${esc(label)}" aria-expanded="${open}"></button></div>
+      ${open ? `<div class="swatches">${ACCENTS.map((c) => `<button class="swatch ${c === current ? "on" : ""}" style="background:${c}" data-color="${path}:${c}" title="${c}"></button>`).join("")}
+      <input type="color" data-k="${path}" value="${current || "#ffffff"}" aria-label="Autre couleur">
+      ${current ? `<button data-color="${path}:">Par défaut</button>` : ""}</div>` : ""}</div>`;
+  }
+
+  /* ---------- liste avec recherche (entités, actions, sources) ---------- */
+  openList(input) {
+    if (!input?.dataset?.list) return;
+    const source = this.shadowRoot.getElementById(input.dataset.list);
+    if (!source) return;
+    this.closeList();
+    const items = [...source.options].map((o) => {
+      const value = o.value;
+      const name = o.textContent && o.textContent !== value ? o.textContent : "";
+      return { value, name, search: plain(`${value} ${name}`) };
+    });
+    const box = document.createElement("div");
+    box.className = "drop";
+    box.addEventListener("pointerdown", (e) => {
+      const row = e.composedPath().find((n) => n.dataset?.i !== undefined);
+      e.preventDefault(); // le champ garde le focus
+      if (row) this.choose(Number(row.dataset.i));
+    });
+    this.shadowRoot.append(box);
+    this.list = { input, box, items, found: [], at: -1 };
+    this.filterList("");
+  }
+
+  filterList(text) {
+    const list = this.list;
+    if (!list) return;
+    const words = plain(text).split(/\s+/).filter(Boolean);
+    const found = list.items.filter((x) => words.every((w) => x.search.includes(w)));
+    if (list.items.some((x) => x.name)) found.sort((a, b) => (a.name || a.value).localeCompare(b.name || b.value, "fr"));
+    list.found = found.slice(0, 100);
+    list.at = words.length && found.length ? 0 : -1;
+    list.box.innerHTML = list.found.map((x, i) => `<div class="opt ${i === list.at ? "at" : ""}" data-i="${i}"><b>${esc(x.name || x.value)}</b>${x.name ? `<small>${esc(x.value)}</small>` : ""}</div>`).join("")
+      + (found.length > 100 ? `<p>${found.length - 100} autres : précise la recherche.</p>` : found.length ? "" : "<p>Aucun résultat.</p>");
+    this.placeList();
+  }
+
+  placeList() {
+    const { input, box } = this.list;
+    const r = input.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 8;
+    const up = below < 220 && r.top > below;
+    const width = Math.max(r.width, 280);
+    Object.assign(box.style, { left: `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`, width: `${width}px`,
+      maxHeight: `${Math.min(340, up ? r.top - 8 : below)}px`, top: up ? "auto" : `${r.bottom + 2}px`, bottom: up ? `${window.innerHeight - r.top + 2}px` : "auto" });
+  }
+
+  listKey(event) {
+    const input = event.composedPath()[0];
+    if (!this.list || this.list.input !== input) {
+      if (event.key === "ArrowDown") this.openList(input);
+      return;
+    }
+    const { found, box, at } = this.list;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!found.length) return;
+      this.list.at = event.key === "ArrowDown" ? (at + 1) % found.length : (at <= 0 ? found.length : at) - 1;
+      box.querySelectorAll(".opt").forEach((o, i) => o.classList.toggle("at", i === this.list.at));
+      box.querySelector(".at")?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && at >= 0) { event.preventDefault(); this.choose(at); }
+    else if (event.key === "Escape") this.closeList();
+  }
+
+  choose(index) {
+    const { input, found } = this.list;
+    input.value = found[index].value;
+    this.closeList();
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  closeList() {
+    this.list?.box.remove();
+    this.list = null;
   }
 
   imageField(scope, label, current) {
@@ -529,9 +657,9 @@ class TabulaPanel extends HTMLElement {
       .sort();
   }
 
-  entityInput(label, key, current, domains) {
+  entityInput(label, key, current, domains, placeholder = "Rechercher…") {
     const list = `list-${key.replace(/\W/g, "-")}`;
-    return field(label, `<input data-k="${key}" list="${list}" value="${esc(current || "")}" placeholder="Rechercher…">
+    return field(label, `<input data-k="${key}" data-entity list="${list}" value="${esc(current || "")}" placeholder="${esc(placeholder)}">
       <datalist id="${list}">${this.entityList(domains).map((e) => `<option value="${esc(e)}">${esc(this._hass.states[e].attributes.friendly_name || e)}</option>`).join("")}</datalist>`);
   }
 
@@ -603,7 +731,7 @@ class TabulaPanel extends HTMLElement {
   inspector({ w, group }) {
     const type = TYPES[w.type];
     const filled = (key) => w[key] !== undefined && w[key] !== "";
-    const tabs = [["config", "Configuration"], ...(w.type === "group" ? [] : [["actions", "Actions"]]), ["style", "Style"], ["visible", "Visibilité"]];
+    const tabs = [["config", "Configuration"], ...(w.type === "group" ? [] : [["actions", "Actions"]]), ["style", "Style"], ...(w.type === "group" ? [] : [["states", "États"]]), ["visible", "Visibilité"]];
     const tab = tabs.some(([k]) => k === this.itab) ? this.itab : "config";
     const fields = type.f || [];
     const styled = fields.filter(([key]) => STYLE_KEYS.includes(key));
@@ -613,6 +741,7 @@ class TabulaPanel extends HTMLElement {
     const marked = {
       actions: GESTURES.some(([g]) => w[`${g}_action`]),
       style: [...look, ...elements].some(([key]) => filled(key)),
+      states: Boolean(w.rules?.length),
       visible: Boolean(w.visible?.entity),
     };
     let body = "";
@@ -628,11 +757,15 @@ class TabulaPanel extends HTMLElement {
     } else if (tab === "style") {
       const style = this.profile.style || {};
       const fallback = { card_opacity: style.card ?? 45, radius: style.radius ?? 20 };
-      body = styled.map((f) => this.widgetField(w, f)).join("")
-        + "<h3>Carte</h3>"
-        + look.map(([key, label, kind, extra]) => this.widgetField(w, [key, label, kind, extra && [extra[0], extra[1], fallback[key] ?? extra[2]]])).join("")
-        + (elements.length ? "<h3>Éléments</h3>" + elements.map(([key, label]) => this.colorField("w", key, label, w[key])).join("") : "")
+      const all = [...styled, ...look, ...elements.map(([key, label]) => [key, label, "color"])];
+      const parts = PARTS.filter(([part]) => all.some(([key]) => partOf(key) === part));
+      const part = parts.some(([p]) => p === this.stylePart) ? this.stylePart : parts[0]?.[0];
+      body = `<div class="parts">${parts.map(([p, l]) => `<button data-part="${p}" class="${p === part ? "on" : ""}">${l}${all.some(([key]) => partOf(key) === p && filled(key)) ? " •" : ""}</button>`).join("")}</div>`
+        + all.filter(([key]) => partOf(key) === part).map(([key, label, kind, extra]) =>
+          this.widgetField(w, [key, label, kind, kind === "range" && key in fallback ? [extra[0], extra[1], fallback[key]] : extra])).join("")
         + (marked.style ? '<button data-act="theme-reset">Reprendre le thème du dashboard</button>' : '<p class="muted">Sans réglage ici, le widget suit le thème du dashboard.</p>');
+    } else if (tab === "states") {
+      body = this.rulesView(w);
     } else {
       const rule = w.visible || {};
       body = this.entityInput("Afficher seulement si…", "w.visible.entity", rule.entity, [])
@@ -647,12 +780,53 @@ class TabulaPanel extends HTMLElement {
       <button data-act="dup">Dupliquer</button><button data-act="del">Retirer</button><button data-act="close">Fermer</button></div>`;
   }
 
+  /* ---------- apparence selon un état ---------- */
+  rulesView(w) {
+    const rules = w.rules || [];
+    const name = (id) => this._hass.states[id]?.attributes.friendly_name || id;
+    const live = activeRule(w, this._hass.states);
+    const card = (rule, i) => {
+      const open = this.ruleOpen === i;
+      const entity = rule.entity || w.entity;
+      const state = this._hass.states[entity];
+      const domain = entity ? domainOf(entity) : "";
+      const usual = { cover: ["open", "closed", "opening", "closing"], climate: ["off", "heat", "cool", "auto"], media_player: ["playing", "paused", "idle", "off"], vacuum: ["docked", "cleaning", "returning", "paused", "error"], person: ["home", "not_home"], device_tracker: ["home", "not_home"], lock: ["locked", "unlocked"], sensor: [] }[domain] || ["on", "off"];
+      const values = [...new Set([...usual, ...(state?.attributes.options || []), ...(state ? [state.state] : []), "unavailable"])];
+      const changes = RULE_CHANGES.filter(([, , , , types]) => !types || types.includes(w.type));
+      const set = changes.filter(([key]) => rule[key] !== undefined);
+      const rest = changes.filter(([key]) => rule[key] === undefined);
+      const change = ([key, label, kind]) => `<div class="change">${
+        kind === "color" ? this.colorField(`r${i}`, key, label, rule[key])
+        : kind === "icon" ? this.iconPicker(`rule:${i}`, rule.icon)
+        : kind === "anim" ? select(label, `r${i}.anim`, rule.anim, [["pulse", "Clignote"], ["spin", "Tourne"], ["none", "Aucune"]])
+        : input(label, `r${i}.secondary`, rule.secondary)
+      }<button data-rdrop="${i}:${key}" title="Retirer ce changement">${icon("close")}</button></div>`;
+      const summary = `${rule.entity ? name(rule.entity) : "l'état"} ${RULE_OPS.find(([op]) => op === (rule.op || "eq"))[1]} « ${rule.value ?? ""} »`;
+      return `<div class="rule ${open ? "open" : ""}">
+        <button class="rulehead" data-rule="${i}" aria-expanded="${open}"><span>Si ${esc(summary)}</span>${i === live ? "<em>active</em>" : ""}</button>
+        ${open ? `${this.entityInput("Entité observée", `r${i}.entity`, rule.entity, [], w.entity ? `Celle du widget (${name(w.entity)})` : "Choisir une entité…")}
+          <div class="when">${select("Condition", `r${i}.op`, rule.op || "eq", RULE_OPS)}
+          ${field("Valeur", `<input data-k="r${i}.value" list="list-values-${i}" value="${esc(rule.value ?? "")}">`)}<datalist id="list-values-${i}">${values.map((v) => `<option value="${esc(v)}"></option>`).join("")}</datalist></div>
+          <p class="muted">${state ? `État actuel : ${esc(state.state)}` : "Pas d'entité : la règle ne s'applique pas."}</p>
+          <h3>Alors…</h3>
+          ${set.map(change).join("") || '<p class="muted">Aucun changement pour l\'instant.</p>'}
+          ${rest.length ? `<select data-radd="${i}" aria-label="Ajouter un changement"><option value="">+ Ajouter un changement</option>${rest.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join("")}</select>` : ""}
+          <div class="moves"><button data-rmove="${i}:-1" ${i ? "" : "disabled"} title="Monter">${icon("arrow-up")}</button><button data-rmove="${i}:1" ${i < rules.length - 1 ? "" : "disabled"} title="Descendre">${icon("arrow-down")}</button><button data-rdel="${i}">Supprimer la règle</button></div>` : ""}
+      </div>`;
+    };
+    return `<p class="muted">La première règle vraie s'applique. L'aperçu montre la règle ouverte.</p>
+      ${rules.map(card).join("")}
+      <button data-act="add-rule">${icon("plus")} Nouvelle règle</button>`;
+  }
+
   /* ---------- aperçu ---------- */
   renderPreview() {
     const host = this.shadowRoot.getElementById("device");
     if (!host) return;
     const tops = [...host.querySelectorAll(".col")].map((c) => c.scrollTop);
-    const assets = { image: (id) => this.image(id), history: (entity, hours) => this.curve(entity, hours), text: (source) => this.renderText(source) };
+    const assets = { image: (id) => this.image(id), history: (entity, hours) => this.curve(entity, hours), text: (source) => this.renderText(source),
+      // la règle en cours d'édition est montrée même si elle n'est pas vraie
+      force: this.itab === "states" && this.sel && this.ruleOpen >= 0 ? { id: this.sel, index: this.ruleOpen } : null };
     host.innerHTML = screenHTML(this.profile, this.pageIndex, this._hass, this.sel, this.devices()[this.device], assets, this.popup);
     host.querySelectorAll(".col").forEach((c, i) => (c.scrollTop = tops[i] || 0));
     this._seen = this.entityStates();
@@ -673,7 +847,7 @@ class TabulaPanel extends HTMLElement {
   entityStates() {
     const ids = [...this.profile.pages[this.pageIndex].cols, ...(this.popup?.cols || [])].flat().flatMap((w) => [w, ...(w.items || [])]).flatMap((w) => [
       w.entity, w.temp_entity, w.light_entity, w.power_entity, w.weather_entity, w.badge_entity, w.angle_entity, w.map_entity, w.floor_entity,
-      w.visible?.entity, ...(w.entities || []), ...(w.rooms || []),
+      w.visible?.entity, ...(w.entities || []), ...(w.rooms || []), ...(w.rules || []).map((r) => r.entity),
     ]);
     return ids.filter(Boolean).map((id) => this._hass.states[id]);
   }
@@ -745,7 +919,7 @@ class TabulaPanel extends HTMLElement {
     }
     if (!drag.moved) {
       // simple toucher sur un widget de l'aperçu : on le sélectionne
-      if (drag.id) { this._swallow = true; this.sel = drag.id; this._tag = null; this.render(); }
+      if (drag.id) { this._swallow = true; if (this.sel !== drag.id) { this.ruleOpen = -1; this.palette = null; } this.sel = drag.id; this._tag = null; this.render(); }
       return;
     }
     this._swallow = true;
@@ -777,6 +951,18 @@ class TabulaPanel extends HTMLElement {
   onInput(event) {
     const el = event.composedPath()[0];
     if (el.dataset.search !== undefined) return this.searchIcons(el.value);
+    if (el.dataset.list) {
+      if (this.list?.input !== el) this.openList(el);
+      return this.filterList(el.value);
+    }
+    if (el.dataset.k && (el.type === "range" || el.type === "color")) {
+      // sans reconstruire le panneau : le curseur garde le geste en cours
+      this.snap(el.dataset.k);
+      this.setField(el.dataset.k, el.value);
+      const title = el.type === "range" && el.parentElement.querySelector("span");
+      if (title) title.textContent = title.textContent.replace(/: [^:]*$/, `: ${el.value}`);
+      return this.renderPreview();
+    }
     if (!el.dataset.live) return;
     const [scope, key] = el.dataset.live.split(".");
     this.snap(el.dataset.live);
@@ -821,11 +1007,33 @@ class TabulaPanel extends HTMLElement {
       return;
     }
     if (el.disabled) return;
-    const { tab, page, act, add, cols, align, side, color, drop, noimage, popup, itab } = el.dataset;
+    const { tab, page, act, add, cols, align, side, color, drop, noimage, popup, itab, part, palette, rule, rdrop, rmove, rdel } = el.dataset;
+    if (part) { this.stylePart = part; this.palette = null; return this.render(); }
+    if (palette) { this.palette = this.palette === palette ? null : palette; return this.render(); }
+    if (rule) { this.ruleOpen = this.ruleOpen === Number(rule) ? -1 : Number(rule); this.palette = null; return this.render(); }
+    if (rdrop || rmove || rdel) {
+      const w = this.find(this.sel).w;
+      this.snap();
+      if (rdrop) {
+        const [i, key] = rdrop.split(":");
+        delete w.rules[i][key];
+      } else if (rmove) {
+        const [i, step] = rmove.split(":").map(Number);
+        [w.rules[i], w.rules[i + step]] = [w.rules[i + step], w.rules[i]];
+        this.ruleOpen = i + step;
+      } else {
+        w.rules.splice(Number(rdel), 1);
+        if (!w.rules.length) delete w.rules;
+        this.ruleOpen = -1;
+      }
+      this._tag = null;
+      this.palette = null;
+      return this.changed();
+    }
     if (tab) { this.tab = tab; this.armed = null; return this.load(); }
     if (page) { this.pageIndex = Number(page); this.popupId = null; this.sel = null; return this.render(); }
     if (popup) { this.popupId = popup; this.sel = null; this.side = "page"; return this.render(); }
-    if (itab) { this.itab = itab; return this.render(); }
+    if (itab) { this.itab = itab; this.palette = null; return this.render(); }
     if (side) { this.side = side; return this.render(); }
     if (add) {
       // clic sans glisser : après le widget choisi, sinon dans la colonne la moins remplie
@@ -864,7 +1072,9 @@ class TabulaPanel extends HTMLElement {
       this.snap();
       const [path_, value] = color.split(":");
       const [scope, key] = path_.split(".");
-      const target = scope === "w" ? this.find(this.sel).w : (this.profile.style ||= {});
+      const target = scope === "w" ? this.find(this.sel).w : scope[0] === "r" ? this.find(this.sel).w.rules[Number(scope.slice(1))] : (this.profile.style ||= {});
+      this.palette = null;
+      this._tag = null;
       if (value) target[key] = value;
       else delete target[key];
       return this.changed();
@@ -907,6 +1117,13 @@ class TabulaPanel extends HTMLElement {
       return true;
     };
     switch (act) {
+      case "add-rule": {
+        this.snap();
+        const rules = (found.w.rules ||= []);
+        rules.push({ op: "eq", value: "on" });
+        this.ruleOpen = rules.length - 1;
+        return this.changed();
+      }
       case "pair": this.code = (await this.attempt(this.call("pair_start"))).code; return this.render();
       case "revoke": await this.attempt(this.call("device_remove", { device_id: device })); return this.load();
       case "pin": {
@@ -993,6 +1210,14 @@ class TabulaPanel extends HTMLElement {
   setField(path, raw) {
     const [scope, ...rest] = path.split(".");
     const value = raw.trim();
+    if (/^r\d+$/.test(scope)) {
+      const rule = this.find(this.sel).w.rules[Number(scope.slice(1))];
+      const [key] = rest;
+      // un changement vidé reste à l'écran ; seule l'entité redevient celle du widget
+      if (value === "" && key === "entity") delete rule[key];
+      else rule[key] = value;
+      return;
+    }
     if (scope === "w") {
       const w = this.find(this.sel).w;
       const [key, sub] = rest;
@@ -1032,7 +1257,7 @@ class TabulaPanel extends HTMLElement {
           if (value === "") delete w[key];
           else w[key] = Math.round(Number(value));
           if ((kind === "int" || kind === "range") && w[key] !== undefined) w[key] = Math.max(def[3][0], Math.min(def[3][1], w[key]));
-        } else if (value === "" && (key === "entity" || kind === "entity" || kind === "color")) delete w[key];
+        } else if (value === "" && (key === "entity" || kind === "entity" || kind === "color" || key === "topic")) delete w[key];
         else w[key] = key === "icon" ? value.replace(/^mdi:/, "") : value;
       }
       return;
@@ -1058,8 +1283,18 @@ class TabulaPanel extends HTMLElement {
 
   async onChange(event) {
     const el = event.composedPath()[0];
-    const { dev, nav, k, push, image } = el.dataset;
+    const { dev, nav, k, push, image, radd } = el.dataset;
     const value = el.value;
+    if (el.dataset.pack !== undefined) return this.searchIcons(this.picker.box.querySelector("[data-search]").value);
+    if (radd !== undefined) {
+      if (!value) return;
+      this.snap();
+      this.find(this.sel).w.rules[Number(radd)][value] = RULE_CHANGES.find(([key]) => key === value)[3];
+      el.blur();
+      return this.changed();
+    }
+    // saisie incomplète dans un champ d'entité : on revient à la valeur précédente
+    if (el.dataset.entity !== undefined && value && !this._hass.states[value]) return this.render();
     if (dev) {
       const device_id = el.closest("[data-device]").dataset.device;
       await this.attempt(this.call("device_update", { device_id, [dev]: value }));
@@ -1105,8 +1340,9 @@ class TabulaPanel extends HTMLElement {
     }
     if (el.dataset.addmember !== undefined) {
       if (!this._hass.states[value]) return;
-      this.snap();
       const w = this.find(this.sel).w;
+      if (w.members?.some((m) => m.entity === value)) return;
+      this.snap();
       w.members = [...(w.members || []), { entity: value }];
       return this.changed();
     }
@@ -1125,7 +1361,7 @@ class TabulaPanel extends HTMLElement {
       return this.changed();
     }
     if (!k) return;
-    this.snap();
+    this.snap(el.type === "range" || el.type === "color" ? k : undefined);
     try {
       this.setField(k, value);
     } catch (err) {
@@ -1205,6 +1441,20 @@ details>label,.sub{margin-top:8px}
 .swatch.on{outline:2px solid var(--primary-text-color);outline-offset:1px}
 .thumb{width:100%;max-height:110px;object-fit:cover;border-radius:8px}
 .moves{display:flex;gap:6px;flex-wrap:wrap;--mdc-icon-size:18px}
+.colorrow{display:flex;align-items:center;gap:8px}.colorrow span{flex:1;font-size:12px;color:var(--secondary-text-color)}
+.swatch.unset{background:linear-gradient(135deg,transparent 46%,var(--error-color,#f44336) 46% 54%,transparent 54%)}
+.parts{display:flex;flex-wrap:wrap;gap:4px}.parts button{padding:4px 10px;border-radius:99px;font-size:12.5px}
+.rule{border:1px solid var(--divider-color);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:8px}
+.rule.open{border-color:var(--primary-color)}
+.rulehead{display:flex;gap:6px;border:0;background:none;padding:2px;text-align:left}.rulehead span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rulehead em{font-size:11px;font-style:normal;color:var(--success-color,#4caf50)}
+.when{display:grid;grid-template-columns:1fr 1fr;gap:6px}.when input,.when select{width:100%;box-sizing:border-box;min-width:0}
+.change{display:flex;gap:6px;align-items:flex-start}.change>:first-child{flex:1;min-width:0}.change>button{border:0;background:none;padding:2px;--mdc-icon-size:16px}
+.change>label>input,.change>label>select{width:100%;box-sizing:border-box}
+.drop{position:fixed;z-index:30;overflow:auto;background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;box-shadow:0 8px 24px #0006}
+.drop .opt{padding:6px 10px;cursor:pointer}.drop .opt:hover,.drop .opt.at{background:var(--secondary-background-color,#8883)}
+.drop .opt b{display:block;font-weight:500}.drop .opt small{display:block;font-size:11px;color:var(--secondary-text-color);word-break:break-all}
+.drop p{margin:0;padding:8px 10px;color:var(--secondary-text-color);font-size:12px}
 @media (max-width:1100px){.editor{grid-template-columns:minmax(0,1fr)}.editor aside{max-height:none}.palette>div{grid-template-columns:repeat(auto-fill,minmax(90px,1fr))}}
 `;
 

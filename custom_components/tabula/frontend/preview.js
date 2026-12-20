@@ -1,5 +1,5 @@
 // Aperçu fidèle de la tablette : mêmes dimensions (1 px = 1 dp) et mêmes règles que l'application.
-import { BACKGROUNDS, HALO, TEMPLATE_TYPES, TYPES } from "./schema.js?v=0.6.0";
+import { BACKGROUNDS, HALO, TEMPLATE_TYPES, TYPES, activeRule, ruled } from "./schema.js?v=0.7.0";
 
 export const DEVICES = {
   t805: ["Galaxy Tab S 10.5 (SM-T805)", 1280, 800],
@@ -9,7 +9,8 @@ export const DEVICES = {
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-export const icon = (n) => `<ha-icon icon="mdi:${esc(n)}"></ha-icon>`;
+// « nom » : Material Design Icons ; « pack:nom » : pack ajouté à Home Assistant
+export const icon = (n) => `<ha-icon icon="${String(n).includes(":") ? "" : "mdi:"}${esc(n)}"></ha-icon>`;
 
 const rgba = (hex, a) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(",")},${a})`;
 const num = (v) => (v === undefined || v === null || v === "" || isNaN(Number(v)) ? null : Number(v));
@@ -254,16 +255,19 @@ const elementVars = (source) => Object.entries(VARS).filter(([key]) => source[ke
 
 function widget(source, ctx) {
   // les modèles sont remplacés par leur résultat avant le dessin
-  const w = TEMPLATE_TYPES.includes(source.type) && ctx.text
+  const written = TEMPLATE_TYPES.includes(source.type) && ctx.text
     ? { ...source, name: ctx.text(source.name), secondary: ctx.text(source.secondary), text: ctx.text(source.text) }
     : source;
-  const inner =
+  // apparence selon l'état ; l'éditeur peut forcer une règle pour la montrer
+  const w = ruled(written, ctx.force?.id === source.id ? ctx.force.index : activeRule(source, ctx.hass.states));
+  let inner =
     w.type === "group"
-      ? `<div class="${w.background === false ? "" : "card inbg"}">${w.name ? `<div class="gtitle">${esc(w.name)}</div>` : ""}<div class="flow" data-zone="${esc(w.id)}">${(w.items || []).map((x) => widget(x, ctx)).join("") || '<div class="empty">Glisse des widgets ici</div>'}</div></div>`
+      ? `<div class="${w.background === false ? "" : "card inbg"}">${w.name ? `<div class="gtitle">${esc(w.name)}</div>` : ""}<div class="flow" data-zone="${esc(w.id)}" style="--gap:${w.gap ?? (w.background === false ? 9 : 4)}px">${(w.items || []).map((x) => widget(x, ctx)).join("") || '<div class="empty">Glisse des widgets ici</div>'}</div></div>`
       : content(w, ctx);
+  if (w.state_text) inner = inner.replace(/(<div class="labels"><b>[^<]*<\/b>)(<small[^>]*>[^<]*<\/small>)?/, (_, head) => `${head}<small>${esc(w.state_text)}</small>`);
   const span = w.span ?? 12;
-  const width = span ? `width:calc((100% + 9px) * ${span / 12} - 9px)` : "";
-  const cls = `it ${w.id === ctx.selected ? "cur" : ""} ${visible(w, ctx.hass) ? "" : "faded"}`;
+  const width = span ? `width:calc((100% + var(--gap, 9px)) * ${span / 12} - var(--gap, 9px))` : "";
+  const cls = `it ${w.id === ctx.selected ? "cur" : ""} ${visible(w, ctx.hass) ? "" : "faded"} ${w.icon_always ? "ico-on" : ""} ${w.anim && w.anim !== "none" ? `anim-${w.anim}` : ""}`;
   // apparence propre au widget
   const look = [];
   const theme = ctx.theme;
@@ -272,6 +276,8 @@ function widget(source, ctx) {
   if (w.radius !== undefined) look.push(`--rad:${w.radius}px`);
   if (w.border_color) look.push(`--line:1px solid ${w.border_color}`);
   look.push(...elementVars(w));
+  if (w.margin_top) look.push(`margin-top:${w.margin_top}px`);
+  if (w.margin_bottom) look.push(`margin-bottom:${w.margin_bottom}px`);
   const own = w.card_color || w.card_opacity !== undefined ? "own" : "";
   return `<div class="${cls} ${own}" data-id="${esc(w.id)}" style="${[width, ...look].join(";")}">${inner}</div>`;
 }
@@ -350,14 +356,19 @@ export const PREVIEW_CSS = `
 .screen .cols{position:absolute;inset:0;display:flex;box-sizing:border-box}
 .screen .col{flex:none;overflow-y:auto;scrollbar-width:none;outline:1px dashed #ffffff30;outline-offset:-6px;border-radius:14px}
 .screen .col>.flow{min-height:100%;box-sizing:border-box;padding-top:20px}
-.screen .flow{display:flex;flex-wrap:wrap;gap:9px;align-content:flex-start;align-items:flex-start}
+.screen .flow{display:flex;flex-wrap:wrap;gap:var(--gap,9px);align-content:flex-start;align-items:flex-start}
 .screen .it{position:relative;min-width:0;cursor:grab;touch-action:none;border-radius:var(--rad)}
 .screen .it.cur{outline:3px solid #fff;outline-offset:1px}
 .screen .it.faded{opacity:.4}
 .screen .insb{box-shadow:-5px 0 0 #fff,0 -5px 0 #fff}
 .screen .zone-on{background:#ffffff14;border-radius:14px}
 .screen .card{position:relative;overflow:hidden;border:var(--line);background:var(--card);border-radius:var(--rad);padding:8px 10px;box-sizing:border-box;width:100%;box-shadow:none}
-.screen .inbg{padding:6px}.screen .inbg .flow{gap:4px}.screen .inbg .card{background:none}
+.screen .it.ico-on .bubble,.screen .it.ico-on .pill>span,.screen .it.ico-on .title>ha-icon,.screen .it.ico-on .tile>span{color:var(--ico)!important}
+.screen .it.ico-on .bubble{background:var(--icobg,#ffffff14)!important}
+.screen .it.anim-pulse .bubble,.screen .it.anim-pulse .pill>span,.screen .it.anim-pulse .title>ha-icon,.screen .it.anim-pulse .tile>span{animation:tpulse .9s ease-in-out infinite alternate}
+.screen .it.anim-spin .bubble>ha-icon,.screen .it.anim-spin .pill>span,.screen .it.anim-spin .title>ha-icon,.screen .it.anim-spin .tile>span{animation:tspin 2s linear infinite}
+@keyframes tpulse{to{opacity:.3}}@keyframes tspin{to{transform:rotate(360deg)}}
+.screen .inbg{padding:6px}.screen .inbg .card{background:none}
 .screen .gtitle{font-size:14px;font-weight:700;padding:4px 4px 8px}
 .screen .empty{width:100%;padding:14px;text-align:center;opacity:.6;font-size:13px}
 .screen .head{position:relative;display:flex;align-items:center;min-height:46px}

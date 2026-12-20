@@ -126,7 +126,42 @@ def z2m_name(hass: HomeAssistant, widget: dict) -> str:
     return device.name_by_user or device.name
 
 
+def resample(colors: list[str], count: int) -> list[str]:
+    """Répartit les couleurs des points sur `count` segments, par interpolation linéaire."""
+    if count == len(colors):
+        return colors
+    rgb = [[int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in colors]
+    out = []
+    for i in range(count):
+        position = i * (len(rgb) - 1) / max(count - 1, 1)
+        low = int(position)
+        high = min(low + 1, len(rgb) - 1)
+        part = position - low
+        out.append("#" + "".join(f"{round(a + (b - a) * part):02x}" for a, b in zip(rgb[low], rgb[high])))
+    return out
+
+
+def _segments(hass: HomeAssistant, widget: dict, points: int) -> int:
+    """Nombre de segments réels : réglé, sinon déduit de la longueur (Aqara), sinon un par point."""
+    if count := widget.get("segments"):
+        return count
+    if widget.get("device_type") == "aqara":
+        length = hass.states.get(f"number.{widget['entity'].split('.')[1]}_length")
+        try:
+            return max(2, min(50, round(float(length.state) * 5)))  # 5 segments par mètre
+        except (AttributeError, ValueError):
+            pass
+    return points
+
+
 def _gradient(hass: HomeAssistant, widget: dict, data: dict) -> list[Call]:
+    # seulement le bandeau du widget lui-même, jamais un membre ni une autre entité
+    if widget["type"] != "strip" and not (widget["type"] == "light" and widget.get("gradient")):
+        raise ActionError("forbidden")
+    if data.get("target") or (data.get("more") and more_info_entity(widget, str(data["more"])) != widget.get("entity")):
+        raise ActionError("forbidden")
+    if not widget.get("entity"):
+        raise ActionError("unknown_widget")
     colors = data.get("colors")
     if (
         not isinstance(colors, list)
@@ -137,6 +172,7 @@ def _gradient(hass: HomeAssistant, widget: dict, data: dict) -> list[Call]:
     name = z2m_name(hass, widget)
     if "#" in name or "+" in name:
         raise ActionError("forbidden")
+    colors = resample(colors, _segments(hass, widget, len(colors)))
     if widget.get("device_type") == "aqara":
         payload = {
             "segment_colors": [
@@ -180,6 +216,9 @@ def build_calls(hass: HomeAssistant, widget: dict, action: str, data: dict) -> l
     if action == "gesture":
         return _gesture(hass, widget, data)
 
+    if action == "gradient":
+        return _gradient(hass, widget, data)
+
     if more := data.get("more"):
         entity = more_info_entity(widget, str(more))
         kind = MORE_KINDS.get((entity or "").split(".")[0])
@@ -190,8 +229,6 @@ def build_calls(hass: HomeAssistant, widget: dict, action: str, data: dict) -> l
     kind = widget["type"]
 
     if kind in ("light", "lightall", "strip"):
-        if action == "gradient" and kind == "strip":
-            return _gradient(hass, widget, data)
         return _light(hass, widget, action, data)
     if kind == "room" and action == "light" and widget.get("light_entity"):
         _state(hass, widget["light_entity"])

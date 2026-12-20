@@ -32,19 +32,22 @@ Puis composer le dashboard dans l'onglet **Dashboards** et « Enregistrer et env
 
 Chaque tablette est un appareil avec : batterie, charge, page affichée, écran, luminosité, volumes, mise en veille, message, annonce vocale, sonnerie et rechargement.
 
-## Version 0.6.0
+## Version 0.7.0
 
-Demande l'application Tabula 0.6.0 : mettre à jour l'intégration et l'application ensemble.
+Demande l'application Tabula 0.7.0 : mettre à jour l'intégration et l'application ensemble.
 
 ### Nouveau
 
-- **Réglages d'un widget en onglets** : Configuration, Actions, Style, Visibilité.
-- **Couleurs par élément** : curseur (remplissage et fond), boutons (fond, texte, bouton actif), icône et son fond. Pour un widget, ou pour tout le dashboard.
-- **Popups** : des pages flottantes (bas, centre, droite ou plein écran, 1 à 3 colonnes), avec leurs propres widgets. Ouverture par une action de widget, le dock, une entité qui change d'état, ou la liste « Popup » de la tablette dans Home Assistant.
-- **Bouton libre** : le widget Bouton peut se passer d'entité, avec un texte principal et un texte secondaire.
-- **Modèles Jinja** dans les textes du bouton, de la pastille, de la notification et du titre. Home Assistant les calcule ; la tablette ne reçoit que le résultat.
-- **Fond « dégradé deux côtés »** : couleur de base, puis couleur, étendue, opacité et hauteur de chaque côté.
-- **Notifications** : l'action `tabula.notification` pour les scripts et automatisations.
+- **Onglet États** : des règles « si… alors… » par widget (est, n'est pas, inférieur, supérieur), sur son entité ou une autre. La première règle vraie s'applique : icône, couleurs, animation, texte secondaire, curseur, boutons.
+- **Bandeaux à dégradé** : une lumière peut être déclarée à dégradé, avec 2 à 9 points. « Plus d'infos » montre les points sur la roue des couleurs.
+- **Packs d'icônes** de Home Assistant (`hue:` et autres) dans le choix des icônes.
+- **Liste avec recherche** pour les entités, les actions et les sources.
+- **Onglet Style** par élément (carte, icône, texte, curseur, boutons), une pastille par couleur.
+- **Curseurs de réglage** : l'aperçu suit le geste.
+- **Espacement** réglable dans la carte groupe, **marges** au-dessus et en dessous de chaque widget.
+- Le widget Bouton accepte les automatisations (activer ou désactiver).
+
+Pour une icône de pack dans une notification, elle doit déjà servir quelque part dans un dashboard enregistré.
 
 ### Exemples
 
@@ -86,7 +89,7 @@ Texte secondaire d'un bouton, calculé par modèle :
 - **Boutons** : taille réglable (70 à 160 %) sur volet, radiateur, ventilateur, aspirateur, média et télécommande.
 - **Membres d'une lumière** : liste de lumières avec nom, icône et couleur ; un double appui ouvre leur volet.
 - **Thème** : fond, couleur et opacité des cartes, texte, bordure et arrondi pour tout le dashboard, ou pour un seul widget.
-- **Icônes** : choisies dans une liste avec recherche (bibliothèque Material Design ; les icônes `hue:` ne sont pas disponibles).
+- **Icônes** : choisies dans une liste avec recherche (Material Design et packs ajoutés à Home Assistant).
 - **Volet** : boutons Ouvrir, Stop, Projection et Fermer au choix.
 - **Pages** : ordre modifiable (glisser les onglets) et choix des pages présentes dans le dock.
 - **Visibilité** : un widget peut ne s'afficher que selon l'état d'une entité.

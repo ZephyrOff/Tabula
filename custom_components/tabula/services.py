@@ -48,6 +48,8 @@ def async_register(hass: HomeAssistant) -> None:
         if isinstance(data["color"], list):
             data["color"] = "#%02x%02x%02x" % tuple(data["color"])
         data["icon"] = data["icon"].removeprefix("mdi:")
+        if shape := hub.icon_shape(data["icon"]):
+            data["shape"] = shape
         for device_id in targets:
             await hub.async_command(device_id, SERVICE, data)
 

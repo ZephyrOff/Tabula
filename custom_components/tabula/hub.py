@@ -60,6 +60,7 @@ def widget_entities(widget: dict) -> set[str]:
     found.add((widget.get("visible") or {}).get("entity"))
     found.update(m.get("entity") for m in widget.get("members", []))
     found.update((widget.get(f"{g}_action") or {}).get("entity") for g in GESTURES)
+    found.update(r.get("entity") for r in widget.get("rules", []))
     return {e for e in found if e}
 
 
@@ -307,6 +308,10 @@ class Hub:
             return None
         values = await async_history(self.hass, entity_id, int(widget.get("hours", 24)))
         return {"type": "history", "widget": widget["id"], "entity_id": entity_id, "values": values}
+
+    def icon_shape(self, name: str) -> dict | None:
+        """Dessin d'une icône de pack, s'il a été relevé dans l'un des profils."""
+        return next((s for p in self.profiles.values() if (s := p.get("icons", {}).get(name))), None)
 
     @callback
     def set_telemetry(self, device_id: str, data: dict) -> None:

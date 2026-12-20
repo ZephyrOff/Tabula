@@ -44,7 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass,
         frontend_url_path=DOMAIN,
         webcomponent_name="tabula-panel",
-        module_url=f"{STATIC_URL}/tabula-panel.js?v=0.6.0",
+        module_url=f"{STATIC_URL}/tabula-panel.js?v=0.7.0",
         sidebar_title="Tabula",
         sidebar_icon="mdi:tablet-dashboard",
         require_admin=True,

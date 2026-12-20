@@ -1,7 +1,7 @@
 // Catalogue des widgets : palette, réglages de l'éditeur et actions par défaut.
 // L'application Android applique les mêmes valeurs par défaut.
 
-const TOGGLES = ["switch", "input_boolean", "light", "fan", "script", "scene", "button", "input_button"];
+const TOGGLES = ["switch", "input_boolean", "light", "fan", "script", "scene", "button", "input_button", "automation"];
 export const SPANS = [[12, "Pleine"], [9, "Trois quarts"], [8, "Deux tiers"], [6, "Moitié"], [4, "Tiers"], [3, "Quart"]];
 
 // champ : [clé, libellé, genre, options]
@@ -10,12 +10,18 @@ const F = {
   graph: [["graph", "Courbe en fond", "bool", false], ["graph_color", "Couleur de la courbe", "color"], ["graph_opacity", "Opacité de la courbe (%)", "range", [5, 100, 55]], ["hours", "Durée de la courbe", "number", [[6, "6 h"], [12, "12 h"], [24, "24 h"], [72, "3 jours"], [168, "7 jours"]]]],
   color: ["color", "Couleur", "color"],
   members: [["members", "Membres (double appui pour les afficher)", "members"], ["expand", "Flèche pour déplier", "bool", true], ["members_bg", "Fond du volet des membres", "color"]],
+  gradient: (when) => [
+    ["points", "Points de couleur", "range", [2, 9, 5], when],
+    ["device_type", "Type de bande (Zigbee2MQTT)", "select", [["hue", "Philips Hue Gradient"], ["aqara", "Aqara T1"]], when],
+    ["segments", "Segments réels (vide : un par point ; Aqara : selon la longueur)", "int", [2, 50], when],
+    ["topic", "Nom Zigbee2MQTT (si différent de l'appareil)", "text", undefined, when],
+  ],
   buttons: ["button_size", "Taille des boutons (%)", "range", [70, 160, 100]],
 };
 
 // n : nom, i : icône, cat : catégorie, d : domaines de l'entité principale (absent : pas d'entité principale)
 export const TYPES = {
-  group: { n: "Carte groupe", i: "card-outline", cat: "Mise en page", name: "Titre (facultatif)", noIcon: true, f: [["background", "Fond de carte", "bool", true]], add: { items: [] } },
+  group: { n: "Carte groupe", i: "card-outline", cat: "Mise en page", name: "Titre (facultatif)", noIcon: true, f: [["background", "Fond de carte", "bool", true], ["gap", "Espacement entre les cartes", "range", [0, 30, 4]]], add: { items: [] } },
   title: { n: "Titre de section", i: "format-title", cat: "Mise en page", name: "Titre", add: { name: "Section", icon: "lightbulb" } },
   banner: { n: "Bannière", i: "image-outline", cat: "Mise en page", name: "Texte", noIcon: true,
     f: [F.image("Image"), ["shade", "Assombrir l'image (%)", "range", [0, 90, 0]], ["height", "Hauteur", "range", [80, 400, 148]],
@@ -42,11 +48,10 @@ export const TYPES = {
   battery: { n: "Batteries", i: "battery-70", cat: "Informations", name: "Titre (facultatif)", noIcon: true, f: [["entities", "Capteurs de batterie", "entities", ["sensor"]]] },
   camera: { n: "Caméra", i: "cctv", cat: "Informations", d: ["camera", "image"], noIcon: true },
   lightall: { n: "Toutes les lumières", i: "lightbulb-group", cat: "Lumières", add: { name: "Tout" }, f: [["entities", "Lumières commandées", "entities", ["light"]]] },
-  light: { n: "Lumière", i: "lightbulb", cat: "Lumières", d: ["light"], f: [["slider", "Curseur de luminosité", "bool", true], ...F.members] },
+  light: { n: "Lumière", i: "lightbulb", cat: "Lumières", d: ["light"], f: [["slider", "Curseur de luminosité", "bool", true], ["gradient", "Bandeau à dégradé (couleurs par segment dans « Plus d'infos »)", "bool", false], ...F.gradient((w) => w.gradient), ...F.members] },
   strip: {
-    n: "Bande LED à dégradé", i: "led-strip-variant", cat: "Lumières", d: ["light"], add: { segments: 3, device_type: "hue" },
-    f: [["slider", "Curseur de luminosité", "bool", true], ["device_type", "Type de bande (Zigbee2MQTT)", "select", [["hue", "Philips Hue Gradient"], ["aqara", "Aqara T1"]]],
-      ["segments", "Nombre de segments", "int", [2, 50]], ["topic", "Nom Zigbee2MQTT (si différent de l'appareil)", "text"], ...F.members],
+    n: "Bande LED à dégradé", i: "led-strip-variant", cat: "Lumières", d: ["light"], add: { points: 5, device_type: "hue" },
+    f: [["slider", "Curseur de luminosité", "bool", true], ...F.gradient(), ...F.members],
   },
   scene: { n: "Scène", i: "palette", cat: "Lumières", d: ["scene", "script"], add: { color: "#4f7a6a", color2: "#d9d3b0", span: 6 }, f: [["color", "Couleur de gauche", "color"], ["color2", "Couleur de droite", "color"]] },
   allscenes: { n: "Toutes les scènes", i: "dots-horizontal", cat: "Lumières", add: { name: "Toutes les scènes", span: 6 }, f: [["entities", "Scènes proposées", "entities", ["scene", "script"]]] },
@@ -69,7 +74,8 @@ export const TYPES = {
 
 // apparence propre à un widget : remplace le thème du dashboard
 export const APPEARANCE = [["card_color", "Couleur de fond", "color"], ["card_opacity", "Opacité du fond (%)", "range", [0, 100, 45]],
-  ["text_color", "Couleur du texte", "color"], ["radius", "Arrondi", "range", [0, 40, 20]], ["border_color", "Bordure", "color"]];
+  ["text_color", "Couleur du texte", "color"], ["radius", "Arrondi", "range", [0, 40, 20]], ["border_color", "Bordure", "color"],
+  ["margin_top", "Marge au-dessus", "range", [0, 80, 0]], ["margin_bottom", "Marge en dessous", "range", [0, 80, 0]]];
 
 // widgets dont les textes acceptent un modèle Jinja ({{ … }}), calculé par Home Assistant
 export const TEMPLATE_TYPES = ["toggle", "pill", "notif", "title"];
@@ -89,7 +95,7 @@ export const ELEMENTS = [
 ];
 // réglages d'un type de widget qui vont dans l'onglet Style
 export const STYLE_KEYS = ["color", "color2", "button_size", "shade", "height", "text_size", "text_color", "text_bg", "text_bg_opacity",
-  "text_align", "text_valign", "text_shadow", "secondary_color", "graph_color", "graph_opacity", "members_bg"];
+  "text_align", "text_valign", "text_shadow", "secondary_color", "graph_color", "graph_opacity", "members_bg", "gap"];
 
 export const CATEGORIES = [...new Set(Object.values(TYPES).map((t) => t.cat))];
 
@@ -135,3 +141,68 @@ export const BACKGROUNDS = {
   foret: ["Forêt", "#0e1f18", [[0.9, 0.1, 0.8, "#2f6b45"], [0, 1, 0.9, "#1f4f5c"]]],
   noir: ["Noir", "#08080a", []],
 };
+
+// onglet Style : un élément à la fois
+export const PARTS = [["card", "Carte"], ["icon", "Icône"], ["text", "Texte"], ["slider", "Curseur"], ["buttons", "Boutons"]];
+export function partOf(key) {
+  if (["icon_color", "icon_bg", "color"].includes(key)) return "icon";
+  if (key.startsWith("text_") || key === "secondary_color") return "text";
+  if (["slider_color", "track_color"].includes(key)) return "slider";
+  if (["button_color", "button_text_color", "active_color", "button_size"].includes(key)) return "buttons";
+  return "card";
+}
+
+/* ---------- apparence selon un état ---------- */
+export const RULE_OPS = [["eq", "est"], ["ne", "n'est pas"], ["lt", "est inférieur à"], ["gt", "est supérieur à"]];
+// changements possibles : [clé, libellé, genre, valeur de départ, widgets concernés (absent : tous)]
+export const RULE_CHANGES = [
+  ["icon", "Icône", "icon", "alert"],
+  ["icon_color", "Couleur de l'icône", "color", "#f44336"],
+  ["icon_bg", "Fond de l'icône", "color", "#5a1d1d"],
+  ["anim", "Animation de l'icône", "anim", "pulse"],
+  ["card_color", "Fond de la carte", "color", "#f44336"],
+  ["border_color", "Bordure", "color", "#f44336"],
+  ["text_color", "Couleur du texte", "color", "#ffc107"],
+  ["secondary", "Texte secondaire", "text", ""],
+  ["slider_color", "Curseur : remplissage", "color", "#f44336", SLIDERS],
+  ["track_color", "Curseur : fond", "color", "#5a1d1d", SLIDERS],
+  ["button_color", "Boutons : fond", "color", "#f44336", BUTTONS],
+  ["button_text_color", "Boutons : texte", "color", "#ffffff", BUTTONS],
+];
+
+export function ruleMatches(rule, state) {
+  const value = String(rule.value ?? "").trim().toLowerCase();
+  const current = String(state).toLowerCase();
+  if (rule.op === "lt" || rule.op === "gt") {
+    const a = Number(current), b = Number(value.replace(",", "."));
+    if (!value || current === "" || isNaN(a) || isNaN(b)) return false;
+    return rule.op === "lt" ? a < b : a > b;
+  }
+  return (current === value) !== (rule.op === "ne");
+}
+
+/** Position de la première règle vraie, ou -1. L'application Android suit la même logique. */
+export function activeRule(w, states) {
+  return (w.rules || []).findIndex((rule) => {
+    const entity = rule.entity || w.entity;
+    return Boolean(entity) && ruleMatches(rule, states[entity]?.state ?? "unavailable");
+  });
+}
+
+/** Le widget tel qu'il s'affiche quand la règle `index` est vraie. */
+export function ruled(w, index) {
+  const rule = w.rules?.[index];
+  if (!rule) return w;
+  const out = { ...w };
+  for (const [key] of RULE_CHANGES) if (rule[key] !== undefined && rule[key] !== "") out[key] = rule[key];
+  if (rule.icon_color || rule.icon_bg) out.icon_always = true;
+  if (rule.icon_color && ["pill", "sensor", "shortcut"].includes(w.type)) out.color = rule.icon_color;
+  if (rule.card_color) out.card_opacity = w.card_opacity ?? 80;
+  if (rule.secondary) {
+    if (w.type === "toggle") out.secondary = rule.secondary;
+    else if (w.type === "pill") out.name = rule.secondary;
+    else if (w.type === "notif") out.text = rule.secondary;
+    else out.state_text = rule.secondary;
+  }
+  return out;
+}
